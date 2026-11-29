@@ -10,7 +10,7 @@ window.MAGNOLIA_HELP = {
   faqs: [
     { id: "sign-up", role: "all", go: ["schedule"], q: "How do I pick a shift?",
       keys: "pick take book sign up signup shift add get schedule 4 hours 8 hours slot cluster signup signups registration register",
-      a: "Tap **Schedule**. **Option 1** (book your entire month): select your days and times, then tap **Fill my month for me**. **Option 2** (book day by day): tap a day, then pick an open shift (**4 hrs** or **8 hrs**) or tap **Join waitlist**. The bar at the top shows your hours." },
+      a: "Tap **Schedule**. **Option 1** (book your entire month): select your days and times, then tap **Fill my month for me**. **Option 2** (book day by day): tap a day, then select a shift or tap **Join waitlist**. The bar at the top shows your hours." },
     { id: "window", role: "all", go: ["profile"], q: "When can I sign up for next month?",
       keys: "when open opens sign up window next month january rank seniority lead dsp ii first close closes deadline calendar signup signups registration register opens open when",
       a: "Each month opens in the month before. **New DSPs** (first month) and **merit award winners** pick first, then **Lead DSPs** a week later, **DSP IIs** a week after that, then **DSP Is**. Sign-up closes the Sunday before that month's last week. Your dates are in **My profile** (tap your name) under **Sign-up calendar**." },
