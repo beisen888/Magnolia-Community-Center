@@ -251,6 +251,7 @@ try { applyTheme(localStorage.getItem("magnolia-theme")); } catch (_) {}
 $("theme").onclick = () => {
   const cur = document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   const next = cur === "dark" ? "light" : "dark"; applyTheme(next); try { localStorage.setItem("magnolia-theme", next); } catch (_) {}
+  toast(next === "dark" ? "Magnolia Moonlight is on." : "Back to daylight.");
 };
 
 /* ---------- phone alerts (web push) ---------- */
@@ -320,7 +321,7 @@ function render() {
   startCountdowns();
   $("footer").innerHTML = B.mode === "preview"
     ? `Preview mode: demo data saved only in this browser.`
-    : `${esc(CFG.orgName)} · ${esc(CFG.appName)} · updates live`;
+    : `Leading the way since 1935 · 100 Central Avenue, Jefferson, LA`;
 }
 function renderWho() {
   const pill = !B ? `<span class="pill"><i></i>Connecting…</span>` : B.mode === "preview" ? `<span class="pill"><i></i>Preview · demo</span>` : `<span class="pill live"><i></i>Live</span>`;
@@ -380,7 +381,9 @@ function viewHome() {
   const status = hours >= target ? (hours > target ? `<span class="badge warn">${hrsTxt(hours - target)} hrs over</span>` : `<span class="badge good">Target met</span>`) : `<span class="badge">${hrsTxt(target - hours)} hrs to go</span>`;
   const needName = !emp.name.trim();
 
-  let h = `<div class="hello"><div><span class="eyebrow">${long(TODAY)}</span><h2>${needName ? "Welcome!" : "Hi, " + esc(emp.name.split(" ")[0])}</h2>
+  const VALUES = ["Person-centered", "Teamwork", "Integrity", "Open communication", "Leadership"];
+  const value = VALUES[Math.floor(parse(weekStart(TODAY)).getTime() / (7 * 864e5)) % VALUES.length];
+  let h = `<div class="hello"><div><span class="eyebrow">${long(TODAY)} · This week's value: ${value}</span><h2>${needName ? "Welcome!" : "Hi, " + esc(emp.name.split(" ")[0])}</h2>
     <div class="chips" style="margin-top:6px"><span class="badge">${esc(emp.level)}</span>${emp.teams.map((id) => { const t = teamById(id); return t ? `<span class="chip ${teamClass(t)}"><span class="dot tbg"></span>${esc(t.shortName)}</span>` : ""; }).join("")}</div></div></div>`;
   if (needName) h += `<div class="card" style="margin-bottom:18px"><form class="form" data-form="myname"><label class="wide">Your name (shown to HR and your team)<input name="name" maxlength="60" required placeholder="First and last name"></label><button class="btn lg">Save</button></form></div>`;
   if (!emp.teams.length) h += `<div class="card" style="margin-bottom:18px;border-color:var(--accent)"><div class="sec-title"><h2>First, find your team</h2></div><p class="muted" style="margin:0 0 12px">You'll only see and take shifts on your team(s). Take the 2-minute quiz, or pick teams yourself.</p><button class="btn lg" data-act="tab" data-tab="quiz">Take the quiz</button> <button class="btn ghost lg" data-act="tab" data-tab="teams">See the teams</button></div>`;
@@ -644,6 +647,7 @@ function dayPanel(emp) {
   const teams = activeTeams().filter((t) => hr || !S.myTeamsOnly || !emp || emp.teams.includes(t.id));
   let h = `<div class="sec-title"><div><h2>${long(ds)}</h2><span class="muted" style="font-size:13px">${past ? "Past day · view only" : locked ? "Final schedule (published). Full shifts still take waitlists." : emp && !S.hrTools && windowNote(emp, ds) ? esc(windowNote(emp, ds)) + ". Waitlists stay open." : ""}</span></div>
     <span class="checks">${emp && !hr && isAdmin() ? `<label><input type="checkbox" data-act="myonly" ${S.myTeamsOnly ? "checked" : ""}> My teams only</label>` : ""}${isAdmin() ? `<label><input type="checkbox" data-act="hrtools" ${S.hrTools ? "checked" : ""}> HR tools</label>` : ""}</span></div>`;
+  h += campusNote(ds);
   if (!teams.length) return h + `<div class="empty">You're not on a team yet. <button class="linkbtn" data-act="tab" data-tab="quiz">Find your team</button></div>`;
   // DSPs see only blocks where they work or can still do something; "Show all" brings back the rest
   const focus = emp && !hr && S.myTeamsOnly && !S.allBlocks && !past;
@@ -681,6 +685,15 @@ function dayPanel(emp) {
   else if (S.allBlocks && emp && !hr && !past) h += `<p style="margin:10px 0 0"><button class="linkbtn" data-act="allblocks">Show only shifts I can take</button></p>`;
   return h;
 }
+/* little campus notes for a day: the Artworx store (Thu–Sat of the second weekend) and the Walking Club (Saturdays) */
+function campusNote(ds) {
+  const d = parse(ds), dow = d.getDay(), notes = [];
+  const sat = new Date(d); sat.setDate(d.getDate() + (6 - dow));            // this week's Saturday
+  const secondSat = sat.getDate() >= 8 && sat.getDate() <= 14 && sat.getMonth() === d.getMonth();
+  if (dow >= 4 && dow <= 6 && secondSat) notes.push("Magnolia Artworx store is open on campus, 10 AM–2 PM.");
+  if (dow === 6) notes.push("Magnolia Walking Club meets every other Saturday at 9:30 AM.");
+  return notes.length ? `<p class="campus">${notes.map(esc).join("<br>")}</p>` : "";
+}
 /* the one slot to offer straight away: my usual house if it has room, else the emptiest one I can take */
 function quickPick(emp, t, us) {
   if (!emp) return "";
@@ -705,35 +718,55 @@ function unitGrid(emp, t, us, hr) {
 }
 
 /* ---------- TEAMS & HOMES ---------- */
+/* Team tab: one row per team; details only on "More". My teams first, then the rest. */
+function teamHours(t) {
+  const on = [0, 1, 2, 3, 4, 5].filter((b) => t.needs[b]);
+  if (on.length === 6) return "Around the clock";
+  const run = on.every((x, i) => !i || x === on[i - 1] + 1);
+  return run && on.length ? `${clock(BLOCKS[on[0]].start * 60)}–${clock(BLOCKS[on[on.length - 1]].end * 60)}` : on.map((x) => BLOCKS[x].label).join(", ");
+}
+function teamLeads(emp, t) {
+  let l = S.employees.filter((e) => e.active !== false && e.teams.includes(t.id) && e.level === "Lead DSP");
+  if (emp && t.staffing === "home") { const fh = usualHome(emp, t.id), mineL = l.filter((e) => usualHome(e, t.id) === fh); if (fh && mineL.length) l = mineL; }
+  return l.length ? someNames(l, 2) : "not assigned yet";
+}
+function teamRow(emp, t, on) {
+  const open = S.teamOpen === t.id, first = (t.description || "").split(/(?<=\.)\s/)[0];
+  return `<div class="trow ${teamClass(t)}${open ? " open" : ""}">
+    <span class="tdot tbg" aria-hidden="true"></span>
+    <div class="tmain"><b>${esc(t.name)}</b><span class="muted">${on ? `Lead: ${teamLeads(emp, t)}` : esc(first)}</span></div>
+    <div class="tacts"><button class="linkbtn" data-act="teaminfo" data-team="${t.id}" aria-expanded="${open}">${open ? "Less" : "More"}</button>
+    ${emp ? (on ? `<button class="btn ghost sm" data-act="leave" data-team="${t.id}">Leave</button>` : `<button class="btn sm" data-act="join" data-team="${t.id}">Join</button>`) : ""}</div>
+    ${open ? `<div class="tmore"><p>${esc(t.description)}</p><div class="acts">${t.activities.map((x) => `<span>${esc(x)}</span>`).join("")}</div>
+      <p class="muted">${teamHours(t)} · 2 DSPs per shift${t.needsLicense ? " · driver's license needed" : ""}${on ? "" : ` · Lead: ${teamLeads(emp, t)}`}</p></div>` : ""}
+  </div>`;
+}
 function viewTeams() {
-  const emp = myEmp();
-  let h = emp && emp.teams.length ? `<div style="margin-bottom:18px">${myTeamCard(emp, weekStart(TODAY), addDays(weekStart(TODAY), 6))}</div>` : "";
-  h += `<div class="sec-title"><h2>Activity teams</h2><button class="btn ${emp && !emp.teams.length ? "" : "ghost "}sm" data-act="tab" data-tab="quiz">Not sure? Take the 2-minute quiz</button></div><div class="grid3">`;
-  for (const t of activeTeams()) {
-    const on = emp && emp.teams.includes(t.id), members = S.employees.filter((e) => e.active !== false && e.teams.includes(t.id)).length;
-    h += `<article class="card team ${teamClass(t)}"><h3>${esc(t.name)}</h3><p class="muted" style="margin:0;font-size:13.5px">${esc(t.description)}</p>
-      <div class="acts">${t.activities.map((a) => `<span>${esc(a)}</span>`).join("")}</div>
-      ${roster(t)}
-      <div><span class="eyebrow">Works</span><div class="blocksmini" style="margin-top:4px">${BLOCKS.map((b, i) => `<span class="${t.needs[i] ? "on" : ""}" title="${b.label}: ${t.needs[i]} needed">${hShort(b.start)}</span>`).join("")}</div></div>
-      <div class="foot"><span class="muted" style="font-size:12.5px">${members} DSPs${t.needsLicense ? " · license required" : ""}</span>
-      ${emp ? (on ? `<button class="btn ghost sm" data-act="leave" data-team="${t.id}">Leave team</button>` : `<button class="btn sm" data-act="join" data-team="${t.id}">Join team</button>`) : ""}</div></article>`;
+  const emp = myEmp(), ws = weekStart(TODAY), we = addDays(ws, 6);
+  const mine = activeTeams().filter((t) => emp && emp.teams.includes(t.id)), rest = activeTeams().filter((t) => !mine.includes(t));
+  let h = "";
+  if (mine.length) {
+    const shifts = empShifts(emp.id, ws, we), mates = {};
+    for (const x of shifts) for (const o of inSlot(x)) if (o.employeeId !== emp.id) mates[o.employeeId] = (mates[o.employeeId] || 0) + 1;
+    const top = Object.entries(mates).sort((a, b) => b[1] - a[1]).slice(0, 6);
+    const home = mine.find((t) => t.staffing === "home"), fav = home && usualHome(emp, home.id), favH = fav && homeById(fav);
+    h += `<section class="card"><h2 style="margin:0 0 6px">My teams</h2><div class="trows">${mine.map((t) => teamRow(emp, t, true)).join("")}</div>
+      ${favH ? `<p class="tline"><b>My house:</b> ${esc(favH.name)}</p>` : ""}
+      ${top.length ? `<p class="tline"><b>On shift with you this week</b></p><div class="mates">${top.map(([id]) => { const e = empById(id); return `<span class="av"><i style="background:var(--accent);color:var(--accent-ink)">${esc(initials(e && e.name))}</i>${esc(e ? e.name.split(" ")[0] : "?")}${leadOf(e) ? ' <b class="lead">Lead</b>' : ""}</span>`; }).join("")}</div>` : ""}</section>`;
+  } else {
+    h += `<section class="card quizcta"><h2 style="margin:0">Find your team</h2><p>Answer 6 quick questions and we'll suggest the team that fits you best.</p><button class="btn lg" data-act="tab" data-tab="quiz">Start the quiz</button></section>`;
   }
-  h += `</div>`;
-  const lvl = emp ? emp.level : "";
-  h += `<section class="card" style="margin-top:18px"><div class="sec-title"><h2>Team roles</h2><span class="muted" style="font-size:14px">HR assigns each person's role</span></div>
-    <div class="ladder">${[["Lead DSP", "Runs the team's shifts, mentors DSP Is, leads shadow shifts and holds a weekly check-in."], ["DSP II", "Experienced DSP (6+ months). Helps run activities and works with volunteers."], ["DSP I", "First 6 months. Learns the team's routine with shadow shifts and a Lead DSP as mentor."]].map(([n, d]) => `<div class="rung${n === lvl ? " me" : ""}"><span class="eyebrow">${n === lvl ? "Your role" : "Role"}</span><div class="v" style="font-size:20px">${n}</div><div class="muted" style="font-size:14px">${d}</div></div>`).join("")}</div></section>`;
-  h += S.showClusters ? outingClusters(monthKey(TODAY), false) + `<p><button class="linkbtn" data-act="clusters">Hide clusters</button></p>` : `<p style="margin-top:18px"><button class="btn ghost" data-act="clusters">See resident clusters</button></p>`;
-  // today's cluster rotation, only for the on-campus style teams I'm on (everyone's, if I'm on none)
-  const fixedTeams = activeTeams().filter((t) => t.staffing === "fixed"), mineFixed = fixedTeams.filter((t) => emp && emp.teams.includes(t.id));
-  const rotTeams = mineFixed.length || (emp && emp.teams.length) ? mineFixed : fixedTeams;
-  if (Object.keys(monthClusters(monthKey(TODAY))).length) for (const t of rotTeams) {
+  // today on campus: hour-by-hour clusters, only for my on-campus style teams
+  if (Object.keys(monthClusters(monthKey(TODAY))).length) for (const t of mine.filter((x) => x.staffing === "fixed")) {
     const blks = [0, 1, 2, 3, 4, 5].filter((b) => t.needs[b] && !isNight(b));
     if (!blks.length) continue;
     const rots = blks.map((b) => rotation(t, b, TODAY));
-    h += `<section class="card" style="margin-top:18px"><div class="sec-title"><h2>${esc(t.shortName)} rotation · today</h2><span class="muted" style="font-size:13px">1 hour per cluster</span></div><div class="tw"><table class="grid ${teamClass(t)}"><thead><tr><th></th>${blks.map((b) => `<th>${BLOCKS[b].label}</th>`).join("")}</tr></thead><tbody>`;
+    h += `<section class="card" style="margin-top:16px"><div class="sec-title"><h2>${esc(t.shortName)} today</h2><span class="muted" style="font-size:14px">1 hour per cluster</span></div><div class="tw"><table class="grid ${teamClass(t)}"><thead><tr><th></th>${blks.map((b) => `<th>${BLOCKS[b].label}</th>`).join("")}</tr></thead><tbody>`;
     for (let i = 0; i < 4; i++) h += `<tr><th>Hour ${i + 1}</th>${rots.map((r) => `<td><span class="muted tiny">${hShort(r[i].hour)}–${hShort(r[i].hour + 1)}</span><b>${r[i].cluster ? "Cluster " + r[i].cluster : "Open"}</b><small>${esc(r[i].activity)}</small></td>`).join("")}</tr>`;
     h += `</tbody></table></div></section>`;
   }
+  if (rest.length) h += `<section class="card" style="margin-top:16px"><div class="sec-title"><h2 style="margin:0">${mine.length ? "Other teams" : "All teams"}</h2>${mine.length ? `<button class="linkbtn" data-act="tab" data-tab="quiz">Not sure? Take the quiz</button>` : ""}</div><div class="trows">${rest.map((t) => teamRow(emp, t, false)).join("")}</div></section>`;
+  h += S.showClusters ? outingClusters(monthKey(TODAY), false) + `<p><button class="linkbtn" data-act="clusters">Hide resident clusters</button></p>` : `<p style="margin-top:16px"><button class="btn ghost" data-act="clusters">See resident clusters</button></p>`;
   return h;
 }
 function outingClusters(month, hrView) {
@@ -1057,7 +1090,7 @@ async function bookAndCheer(date, fn, msg) {
   const emp = myEmp(), ws = weekStart(date), before = emp ? weekHours(emp.id, ws) : 0;
   await act(fn, msg);
   const after = emp ? weekHours(emp.id, ws) : 0, tgt = emp ? emp.weeklyTarget || 40 : 0;
-  if (emp && before < tgt && after >= tgt) { celebrate(); toast(`That's your ${tgt} hours for the week. Nice work, ${emp.name.split(" ")[0]}!`); }
+  if (emp && before < tgt && after >= tgt) { celebrate(); toast(`That's your ${tgt} hours, ${emp.name.split(" ")[0]}. A full day leads to a full life!`); }
 }
 async function takeShift(slot, two, employeeId) {
   const t = teamById(slot.teamId), place = placeOf(slot);
@@ -1090,6 +1123,7 @@ const actions = {
   resmonth: (d) => { S.resMonth = addMonth(S.resMonth, +d.d); refresh(); },
   month: (d) => { let m = S.m + +d.d, y = S.y; if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; } S.y = y; S.m = m; const f = `${y}-${pad(m + 1)}-01`; S.sel = monthKey(TODAY) === monthKey(f) ? TODAY : f; refresh(); },
   clusters: () => { S.showClusters = !S.showClusters; render(); },
+  teaminfo: (d) => { S.teamOpen = S.teamOpen === +d.team ? null : +d.team; render(); },
   allblocks: () => { S.allBlocks = !S.allBlocks; render(); },
   day: (d) => { S.sel = d.date; S.open = ""; if (S.preview && d.date.slice(0, 7) !== S.preview.mk) S.preview = null; render(); const dp = $("day"); if (dp) { dp.classList.remove("enter"); void dp.offsetWidth; dp.classList.add("enter"); } if (matchMedia("(max-width: 880px)").matches) $("day").scrollIntoView({ behavior: "smooth", block: "start" }); },
   openday: (d) => goDay(d.date),

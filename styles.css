@@ -779,3 +779,19 @@ input[type=checkbox],input[type=radio]{min-height:0;width:20px;height:20px;accen
 html.bigtext body{zoom:1.15}
 @media (max-width:600px){html.bigtext body{zoom:1.1}}
 .weeknav button{min-width:40px;min-height:40px;font-size:18px}
+
+/* ---------- Team tab: simple rows ---------- */
+.trows{display:flex;flex-direction:column}
+.trow{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:14px 0;border-top:1px solid var(--line)}
+.trows .trow:first-child{border-top:0}
+.tdot{width:14px;height:14px;border-radius:50%;align-self:start;margin-top:5px}
+.tmain{display:flex;flex-direction:column;gap:2px;font-size:16.5px}
+.tmain .muted{font-size:14.5px}
+.tacts{display:flex;align-items:center;gap:6px}
+.tmore{grid-column:2/-1;padding:4px 0 2px}
+.tmore p{margin:0 0 8px;font-size:15px}
+.tline{margin:14px 0 6px;font-size:15px}
+.quizcta{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.quizcta p{margin:0;font-size:16px}
+@media (max-width:560px){.trow{grid-template-columns:14px minmax(0,1fr)}.tacts{grid-column:2;justify-content:flex-start}}
+.campus{margin:10px 0 4px;padding:9px 12px;border-radius:9px;background:color-mix(in srgb,var(--gold) 14%,var(--surface));border:1px solid color-mix(in srgb,var(--gold) 35%,var(--line));font-size:14.5px}
