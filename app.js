@@ -440,8 +440,8 @@ function monthHeader(emp, mk, hrs, last) {
   if (TODAY < opens) return h + `<p class="muted signnote">${mon} sign-up opens for you on ${long(opens)}. Set your days and times now so Fill my month is ready. <button class="linkbtn" data-act="editprefs">Set days and times</button></p>`;
   const P = prefsOf(emp);
   return h + `<div class="signup2">
-    <div class="opt"><b>1. Fill my month</b><span>Your days and times: ${P ? `<b>${esc(prefsText(P))}</b>` : "not set yet"} <button class="linkbtn" data-act="editprefs">${P ? "Change" : "Set them"}</button></span><button class="btn gold" data-act="autofill">Fill my month for me</button></div>
-    <div class="opt"><b>2. Pick shifts yourself</b><span>Tap a day on the calendar, then <b>4 hrs</b> or <b>8 hrs</b>.</span></div></div>`;
+    <div class="opt"><b>Option 1: Book your entire month</b><span>Your days and times: ${P ? `<b>${esc(prefsText(P))}</b>` : "not set yet"} <button class="linkbtn" data-act="editprefs">${P ? "Change" : "Set them"}</button></span><button class="btn gold" data-act="autofill">Fill my month for me</button></div>
+    <div class="opt"><b>Option 2: Book day by day</b><span>Tap a day, then pick an open shift or join the waitlist.</span></div></div>`;
 }
 /* Fill my month: plan every week of a month at once (weekly target per week, preferences respected) */
 function monthPlan(emp, mk) {
