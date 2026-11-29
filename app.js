@@ -849,7 +849,17 @@ function viewQuiz() {
 /* ---------- TIME CLOCK ----------
    Rules: clock in from 15 min before a shift; up to 5 min after start is on time; no clock-in 15 min after start = no-show;
    no clock-out 30 min after the end = missing. Times are stamped by the server, not the phone. */
-const CLOCK = { early: 15, grace: 5, noShow: 15, forgot: 30 };
+const CLOCK = { early: 15, grace: 5, noShow: 15, forgot: 30, scanMin: 20 };
+/* clock-in points: one QR code per house, plus the front building (good for any shift) */
+const placeName = (code) => (!code ? "" : code === "front" ? "Front building" : `Home ${code.slice(5)}`);
+function scanned() {
+  try { const x = JSON.parse(localStorage.getItem("magnolia-scan") || "null"); return x && Date.now() - x.t < CLOCK.scanMin * 60000 ? x.code : null; } catch (_) { return null; }
+}
+/* does the scanned place fit the shift? front building fits anything; a house must be the shift's house */
+function placeFits(code, run) {
+  if (!code || code === "front" || !run || run.homeId == null) return true;
+  const h = homeById(run.homeId); return !!h && h.name.replace(/\s+/g, " ").trim().toLowerCase() === placeName(code).toLowerCase();
+}
 const tclock = (d) => new Date(d).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 const mins = (a, b) => Math.round((new Date(a) - new Date(b)) / 60000);
 const hoursOf = (e) => (e.clockOut ? (new Date(e.clockOut) - new Date(e.clockIn)) / 36e5 : 0);
@@ -862,7 +872,7 @@ function shiftRuns(empId, date) {
 }
 /* how a punch looks against the schedule: { label, tone: good | warn | bad | "" } */
 function punchStatus(e, now = Date.now()) {
-  if (!e.schedStart) return { label: "No shift scheduled", tone: "warn" };
+  if (!e.schedStart) return { label: `No shift scheduled${e.place ? " · " + placeName(e.place) : ""}`, tone: "warn" };
   const late = mins(e.clockIn, e.schedStart), parts = [];
   let tone = "good";
   if (late > CLOCK.grace) { parts.push(`Late ${late} min`); tone = "warn"; }
@@ -883,9 +893,12 @@ function viewClock() {
   const runs = shiftRuns(emp.id, today), cur = runs.find((r) => now >= +r.start - CLOCK.early * 60000 && now < +r.end), next = runs.find((r) => +r.start > now);
   const where = (r) => { const t = teamById(r.teamId), p = placeOf(r); return `${esc(t ? t.shortName : "")}${p ? " · " + esc(p) : ""}`; };
   let h = `<section class="card clockcard"><div class="clocknow" data-clock>${tclock(now)}</div><div class="muted clockdate">${long(today)}</div>`;
+  const sc = scanned(), runNow = cur || next;
+  if (!open) h += sc ? `<p class="scanbox ${placeFits(sc, runNow) ? "ok" : "off"}"><b>You're at ${placeName(sc)}</b>${placeFits(sc, runNow) ? "" : `<span>Your shift is at ${esc(placeOf(runNow))}. Check you're at the right house.</span>`}</p>`
+    : `<p class="scanbox"><b>At your house? Scan its QR code</b><span>Point your phone camera at the Magnolia code by the door.</span></p>`;
   if (open) {
     const st = punchStatus(open);
-    h += `<p class="clockstate"><span class="cdot on"></span>Clocked in at <b>${tclock(open.clockIn)}</b>${open.schedStart ? ` <span class="badge ${st.tone}">${st.label.replace(" · working", "")}</span>` : ""}</p>
+    h += `<p class="clockstate"><span class="cdot on"></span>Clocked in at <b>${tclock(open.clockIn)}</b>${open.place ? ` at ${placeName(open.place)}` : ""}${open.schedStart ? ` <span class="badge ${st.tone}">${st.label.replace(" · working", "")}</span>` : ""}</p>
       <div class="elapsed">Working for <b data-since="${new Date(open.clockIn).getTime()}">${hm((now - new Date(open.clockIn)) / 36e5)}</b>${open.schedEnd ? ` · shift ends ${tclock(open.schedEnd)}` : ""}</div>
       <button class="btn clockbtn out" data-act="clockout">Clock out</button>`;
   } else {
@@ -928,7 +941,7 @@ function hrTime() {
     const e = empById(x.id), t = x.r && teamById(x.r.teamId), fixing = x.e && S.fixTime === x.e.id;
     h += `<tr><td><b>${esc(e ? e.name : "?")}</b>${x.e && x.e.inLoc ? ` <a class="tiny" target="_blank" rel="noopener" href="https://maps.google.com/?q=${x.e.inLoc.lat},${x.e.inLoc.lng}">map</a>` : ""}</td>
       <td>${x.r ? `${timeRange(x.r, x.r.last > x.r.block)}<br><span class="muted tiny">${esc(t ? t.shortName : "")}${placeOf(x.r) ? " · " + esc(placeOf(x.r)) : ""}</span>` : '<span class="muted">Not scheduled</span>'}</td>
-      <td>${x.e ? tclock(x.e.clockIn) : "–"}</td><td>${x.e && x.e.clockOut ? tclock(x.e.clockOut) : x.e ? "working" : "–"}</td><td>${x.e && x.e.clockOut ? hm(hoursOf(x.e)) : "–"}</td>
+      <td>${x.e ? `${tclock(x.e.clockIn)}<br><span class="tiny ${!x.e.place ? "muted" : placeFits(x.e.place, x.r) ? "okc" : "warnc"}">${x.e.place ? (placeFits(x.e.place, x.r) ? "✓ " : "Wrong house: ") + placeName(x.e.place) : "No scan"}</span>` : "–"}</td><td>${x.e && x.e.clockOut ? tclock(x.e.clockOut) : x.e ? "working" : "–"}</td><td>${x.e && x.e.clockOut ? hm(hoursOf(x.e)) : "–"}</td>
       <td><span class="badge ${x.st.tone}">${x.st.label}</span>${x.e && x.e.editedAt ? `<br><span class="muted tiny">Fixed${x.e.note ? ": " + esc(x.e.note) : ""}</span>` : ""}</td>
       <td style="text-align:right">${x.e ? `<button class="btn quiet sm" data-act="fixtime" data-id="${x.e.id}">${fixing ? "Close" : "Fix"}</button>` : ""}</td></tr>`;
     if (fixing) {
@@ -942,7 +955,7 @@ function hrTime() {
   }
   if (!rows.length) h += `<tr><td colspan="7" class="muted" style="text-align:center;padding:20px">No shifts or clock-ins this day.</td></tr>`;
   h += `</tbody></table></div><div class="rowact"><button class="btn ghost" data-act="timecsv">Download hours for payroll (this week, CSV)</button></div>
-    <p class="muted tiny">On time = clocked in by 5 minutes after the start. No-show = not clocked in 15 minutes after the start. Times are stamped by the server.</p>`;
+    <p class="muted tiny">✓ = scanned the QR code at the right house (or the front building). On time = clocked in by 5 minutes after the start. No-show = not clocked in 15 minutes after the start. Times are stamped by the server.</p>`;
   return h;
 }
 function viewHR() {
@@ -1263,8 +1276,10 @@ const actions = {
   },
   clockin: async (d) => {
     if (d.unsched && !confirm("You're not on the schedule right now. Clock in anyway? HR will see it as unscheduled.")) return;
+    const emp = myEmp(), sc = scanned(), run = shiftRuns(emp.id, iso(new Date())).find((r) => Date.now() >= +r.start - CLOCK.early * 60000 && Date.now() < +r.end);
+    if (sc && !placeFits(sc, run) && !confirm(`You scanned ${placeName(sc)}, but your shift is at ${placeOf(run)}. Clock in anyway? HR will see it.`)) return;
     toast("Clocking in…"); const loc = await getLoc();
-    act(() => B.clockIn(loc), (e) => { const st = punchStatus(e); return `Clocked in at ${tclock(e.clockIn)}.${e.schedStart ? " " + st.label.replace(" · working", "") + "." : ""} Have a good shift!`; });
+    act(async () => { const e = await B.clockIn(loc, sc); try { localStorage.removeItem("magnolia-scan"); } catch (_) {} return e; }, (e) => { const st = punchStatus(e); return `Clocked in at ${tclock(e.clockIn)}.${e.schedStart ? " " + st.label.replace(" · working", "") + "." : ""} Have a good shift!`; });
   },
   clockout: async () => {
     if (!confirm("Clock out now?")) return;
@@ -1276,8 +1291,8 @@ const actions = {
   timecsv: () => {
     const ws = weekStart(S.timeDay || TODAY), we = addDays(ws, 6), list = (S.timeEntries || []).filter((x) => { const d = x.shiftDate || x.clockIn.slice(0, 10); return d >= ws && d <= we; });
     const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const lines = [["Employee", "Date", "Scheduled", "Clock in", "Clock out", "Hours", "Status", "HR note"].join(",")].concat(list.sort((a, b) => (a.clockIn < b.clockIn ? -1 : 1)).map((x) => {
-      const e = empById(x.employeeId); return [q(e ? e.name : ""), x.shiftDate || x.clockIn.slice(0, 10), q(x.schedStart ? `${tclock(x.schedStart)}–${tclock(x.schedEnd)}` : "unscheduled"), q(tclock(x.clockIn)), q(x.clockOut ? tclock(x.clockOut) : ""), hoursOf(x).toFixed(2), q(punchStatus(x).label), q(x.note)].join(","); }));
+    const lines = [["Employee", "Date", "Scheduled", "Clock in", "Clock out", "Hours", "Status", "Scanned at", "HR note"].join(",")].concat(list.sort((a, b) => (a.clockIn < b.clockIn ? -1 : 1)).map((x) => {
+      const e = empById(x.employeeId); return [q(e ? e.name : ""), x.shiftDate || x.clockIn.slice(0, 10), q(x.schedStart ? `${tclock(x.schedStart)}–${tclock(x.schedEnd)}` : "unscheduled"), q(tclock(x.clockIn)), q(x.clockOut ? tclock(x.clockOut) : ""), hoursOf(x).toFixed(2), q(punchStatus(x).label), q(placeName(x.place) || "no scan"), q(x.note)].join(","); }));
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" })); a.download = `magnolia-hours-${ws}.csv`; a.click();
   },
   allblocks: () => { S.allBlocks = !S.allBlocks; render(); },
@@ -1499,6 +1514,11 @@ window.MagnoliaApp = {
 /* ---------- boot ---------- */
 const h0 = location.hash.slice(1);
 if (TABS.some((t) => t.id === h0)) S.tab = h0;
+{ const at = new URLSearchParams(location.search).get("at");
+  if (at && /^(home-\d{1,2}|front)$/.test(at)) {
+    try { localStorage.setItem("magnolia-scan", JSON.stringify({ code: at, t: Date.now() })); } catch (_) {}
+    S.tab = "clock"; history.replaceState(null, "", location.pathname + "#clock");
+  } }
 if (h0 === "temps") { S.tab = "hr"; S.hrSub = "temps"; }   // link used in the HR alert
 window.addEventListener("hashchange", () => { const t = location.hash.slice(1); if (t === "temps") { S.tab = "hr"; S.hrSub = "temps"; syncHash(); return render(); } if (TABS.some((x) => x.id === t) && t !== S.tab) { S.tab = t; render(); } });
 render();

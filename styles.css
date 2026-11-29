@@ -818,3 +818,8 @@ html.bigtext body{zoom:1.15}
 .punch{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:11px 0;border-top:1px solid var(--line);font-size:15.5px}
 .punch:first-child{border-top:0}
 .fixform{grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+.scanbox{display:flex;flex-direction:column;gap:3px;margin:16px auto 4px;max-width:380px;padding:10px 14px;border-radius:12px;background:var(--sunk);font-size:15.5px}
+.scanbox span{color:var(--muted);font-size:14px}
+.scanbox.ok{background:var(--good-bg);color:var(--good)}
+.scanbox.off{background:var(--warn-bg);color:var(--warn)}
+.okc{color:var(--good);font-weight:600}

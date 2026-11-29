@@ -1287,3 +1287,36 @@ end $$;
 grant execute on function public.clock_in(double precision, double precision, double precision),
   public.clock_out(double precision, double precision, double precision),
   public.hr_fix_time(bigint, timestamptz, timestamptz, text), public.block_start(date, int) to authenticated;
+
+-- =====================================================================================
+-- Time clock, part 2 (safe to re-run): which QR code was scanned (home-1 … home-20, or front)
+alter table public.time_entries add column if not exists place text check (place is null or place ~ '^(home-[0-9]{1,2}|front)$');
+drop function if exists public.clock_in(double precision, double precision, double precision);
+create or replace function public.clock_in(p_lat double precision default null, p_lng double precision default null, p_acc double precision default null, p_place text default null)
+returns public.time_entries language plpgsql security definer set search_path = public as $$
+declare me uuid := public.my_employee_id(); s record; first_b int; last_b int; r public.time_entries;
+begin
+  if me is null then raise exception 'Sign in first' using errcode = '42501'; end if;
+  if exists (select 1 from public.time_entries where employee_id = me and clock_out is null) then
+    raise exception 'You are already clocked in' using errcode = 'P0001'; end if;
+  if p_place is not null and p_place !~ '^(home-[0-9]{1,2}|front)$' then p_place := null; end if;
+  select * into s from public.dsp_signups x
+   where x.employee_id = me and now() between public.block_start(x.shift_date, x.block) - interval '15 minutes'
+                                          and public.block_start(x.shift_date, x.block) + interval '4 hours'
+   order by x.shift_date, x.block limit 1;
+  if found then
+    first_b := s.block; last_b := s.block;
+    while exists (select 1 from public.dsp_signups where employee_id = me and shift_date = s.shift_date and block = first_b - 1)
+      and not exists (select 1 from public.time_entries where employee_id = me and shift_date = s.shift_date and block = first_b - 1) loop
+      first_b := first_b - 1; end loop;
+    while exists (select 1 from public.dsp_signups where employee_id = me and shift_date = s.shift_date and block = last_b + 1) loop
+      last_b := last_b + 1; end loop;
+    insert into public.time_entries (employee_id, shift_date, block, sched_start, sched_end, in_lat, in_lng, in_acc, place)
+    values (me, s.shift_date, first_b, public.block_start(s.shift_date, first_b), public.block_start(s.shift_date, last_b) + interval '4 hours', p_lat, p_lng, p_acc, p_place)
+    returning * into r;
+  else
+    insert into public.time_entries (employee_id, in_lat, in_lng, in_acc, place) values (me, p_lat, p_lng, p_acc, p_place) returning * into r;
+  end if;
+  return r;
+end $$;
+grant execute on function public.clock_in(double precision, double precision, double precision, text) to authenticated;
