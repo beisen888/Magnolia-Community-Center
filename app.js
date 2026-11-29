@@ -390,6 +390,7 @@ function viewHome() {
 
   if (!seenTips() && emp.teams.length) h += `<section class="card tips"><div class="sec-title"><h3>How it works</h3><button class="btn sm" data-act="tipsdone">Got it</button></div>
     <ol><li><b>Schedule</b> → tap a day → <b>4 hrs</b> or <b>8 hrs</b>.</li><li>Shift full? <b>Join waitlist</b>.</li><li>Need help? Tap the chat button.</li></ol></section>`;
+  h += signupBanner(emp);
   h += `<div class="grid2"><div class="stack">`;
   h += `<section class="card week"><div class="sec-title"><h3>Week of ${fmt(ws, { month: "short", day: "numeric" })} – ${fmt(we, { month: "short", day: "numeric" })}</h3>
     <div class="weeknav"><button data-act="week" data-d="-7" aria-label="Previous week">‹</button><button class="linkbtn" data-act="week" data-d="0">This week</button><button data-act="week" data-d="7" aria-label="Next week">›</button></div></div>
@@ -520,6 +521,17 @@ function rotList(team, s) {
   if (!r || !r.some((x) => x.cluster)) return "";
   return `<div class="myrot"><b>Your rotation</b><ol>${r.map((x) => `<li><span class="tm">${hShort(x.hour)}–${hShort(x.hour + 1)}</span><b>Cluster ${x.cluster}</b><span class="muted">${esc(x.activity)}</span></li>`).join("")}</ol></div>`;
 }
+/* My week banner: "your sign-up opens soon" (7 days ahead) or "sign-up is open, here's how many hours you have" */
+function signupBanner(emp) {
+  if (!emp || !emp.teams.length) return "";
+  const m = activeSignupMonth(), w = signupWindow(m), opens = rankOpens(w, rankOf(emp, m + "-01")), mon = monthWord(m + "-01");
+  const booked = S.signups.filter((x) => x.employeeId === emp.id && x.date.slice(0, 7) === m).length * 4;
+  if (TODAY < opens && (parse(opens) - parse(TODAY)) / 864e5 <= 7)
+    return `<section class="card signup-banner"><div><b>Your ${mon} sign-up opens ${(parse(opens) - parse(TODAY)) / 864e5 === 1 ? "tomorrow" : "on " + long(opens)}.</b><span>Set your preferences now so Fill my month is ready.</span></div><button class="btn" data-act="tab" data-tab="profile">Set preferences</button></section>`;
+  if (TODAY >= opens && TODAY <= w.close)
+    return `<section class="card signup-banner open"><div><b>${mon} sign-up is open until ${long(w.close)}.</b><span>You have ${booked} hours booked for ${mon}.</span></div><button class="btn gold" data-act="fillmonth" data-m="${m}">Fill my month</button></section>`;
+  return "";
+}
 function nextShift(emp) {
   const nowH = NOW.getHours();
   const up = empShifts(emp.id, TODAY, addDays(TODAY, 35)).filter((s) => s.date > TODAY || BLOCKS[s.block].end > nowH);
@@ -603,7 +615,7 @@ function viewSchedule() {
         <ul>${P.weeks.map((w) => `<li><b>${fmt(w.from, { month: "short", day: "numeric" })}–${fmt(w.to, { day: "numeric" })}:</b> ${plural(w.n, "shift")} · ${hrsTxt(w.before)} → ${hrsTxt(w.before + w.n * 4)} hrs</li>`).join("")}</ul></div>
         <div class="rowact" style="margin:0"><button class="btn quiet" data-act="cancelplan">Not now</button><button class="btn gold" data-act="bookplan">Book all ${n}</button></div></div>`;
     } else
-    wk = `<div class="weekhrs"><span><b>${hrsTxt(hrs)} hrs</b> <span class="muted">booked in ${monthName(mk).split(" ")[0]}</span></span>${last < TODAY ? "" : TODAY > signupWindow(mk).close ? `<span class="muted tiny">Sign-up closed</span>` : TODAY < rankOpens(signupWindow(mk), rankOf(emp, mk + "-01")) ? `<span class="muted tiny">Sign-up opens ${short(rankOpens(signupWindow(mk), rankOf(emp, mk + "-01")))}</span>` : `<button class="btn sm gold" data-act="autofill">Fill my month for me</button>`}</div>`;
+    wk = `<div class="weekhrs"><span><b>${hrsTxt(hrs)} hrs</b> <span class="muted">booked in ${monthName(mk).split(" ")[0]}</span>${hrs ? ` <button class="linkbtn" data-act="printmonth">Print my month</button>` : ""}</span>${last < TODAY ? "" : TODAY > signupWindow(mk).close ? `<span class="muted tiny">Sign-up closed</span>` : TODAY < rankOpens(signupWindow(mk), rankOf(emp, mk + "-01")) ? `<span class="muted tiny">Sign-up opens ${short(rankOpens(signupWindow(mk), rankOf(emp, mk + "-01")))}</span>` : `<button class="btn sm gold" data-act="autofill">Fill my month for me</button>`}</div>`;
   }
   return `<div class="grid2"><div><div class="calhead"><button class="iconbtn" data-act="month" data-d="-1" aria-label="Previous month">‹</button><h2>${monthName(mk)}</h2><button class="iconbtn" data-act="month" data-d="1" aria-label="Next month">›</button>
 </div>${wk}
@@ -1124,6 +1136,16 @@ const actions = {
   month: (d) => { let m = S.m + +d.d, y = S.y; if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; } S.y = y; S.m = m; const f = `${y}-${pad(m + 1)}-01`; S.sel = monthKey(TODAY) === monthKey(f) ? TODAY : f; refresh(); },
   clusters: () => { S.showClusters = !S.showClusters; render(); },
   teaminfo: (d) => { S.teamOpen = S.teamOpen === +d.team ? null : +d.team; render(); },
+  fillmonth: (d) => { const [y, mo] = d.m.split("-").map(Number); S.y = y; S.m = mo - 1; S.sel = `${d.m}-01` < TODAY ? TODAY : `${d.m}-01`; S.tab = "schedule"; syncHash(); refresh(); actions.autofill(); },
+  printmonth: () => {
+    const emp = myEmp(), mk = `${S.y}-${pad(S.m + 1)}`, list = S.signups.filter((x) => x.employeeId === emp.id && x.date.slice(0, 7) === mk).sort((a, b) => (a.date + a.block < b.date + b.block ? -1 : 1));
+    const rows = list.map((x) => { const t = teamById(x.teamId); return `<tr><td>${esc(fmt(x.date, { weekday: "long", month: "short", day: "numeric" }))}</td><td>${BLOCKS[x.block].label}</td><td>${esc(t ? t.shortName : "")}</td><td>${esc(placeOf(x) || "")}</td></tr>`; }).join("");
+    const wnd = window.open("", "_blank"); if (!wnd) return toast("Your browser blocked the print page. Allow pop-ups and try again.");
+    wnd.document.write(`<!doctype html><title>My ${esc(monthName(mk))} shifts</title><style>body{font:18px Georgia,serif;color:#1F2A20;margin:40px}h1{color:#29572D;margin:0}p{margin:4px 0 20px;font-family:Arial,sans-serif;font-size:15px;color:#4A4E57}table{border-collapse:collapse;width:100%;font-family:Arial,sans-serif;font-size:17px}td,th{border-bottom:1px solid #ddd;padding:10px 8px;text-align:left}th{font-size:14px;text-transform:uppercase;letter-spacing:.05em;color:#4A4E57}</style>
+      <h1>${esc(emp.name)} · ${esc(monthName(mk))}</h1><p>${list.length} shifts · ${list.length * 4} hours · Magnolia Community Services</p>
+      <table><tr><th>Day</th><th>Time</th><th>Team</th><th>Where</th></tr>${rows || `<tr><td colspan="4">No shifts booked this month yet.</td></tr>`}</table><script>print()<\/script>`);
+    wnd.document.close();
+  },
   allblocks: () => { S.allBlocks = !S.allBlocks; render(); },
   day: (d) => { S.sel = d.date; S.open = ""; if (S.preview && d.date.slice(0, 7) !== S.preview.mk) S.preview = null; render(); const dp = $("day"); if (dp) { dp.classList.remove("enter"); void dp.offsetWidth; dp.classList.add("enter"); } if (matchMedia("(max-width: 880px)").matches) $("day").scrollIntoView({ behavior: "smooth", block: "start" }); },
   openday: (d) => goDay(d.date),

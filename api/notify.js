@@ -1,5 +1,6 @@
 // Shift alerts: phone push + email backup, about 24 hours and 1 hour before each shift,
-// plus "you're off the waitlist" messages. Supabase pings this every 10 minutes (supabase/alerts-cron.sql);
+// plus "you're off the waitlist" messages, and once a day "your sign-up opens tomorrow" /
+// "sign-up closes in 3 days" nudges. Supabase pings this every 10 minutes (supabase/alerts-cron.sql);
 // Vercel's daily cron is a backup. It only ever sends what's due, and logs each alert so nothing goes out twice.
 //
 //   GET /api/notify            → send what's due (returns counts only)
@@ -139,6 +140,28 @@ module.exports = async (req, res) => {
       for (const x of hr) if (await email(x.email, title, text, html)) e++;
       return { open: d.total, pushed: p, emailed: e };
     };
+    // ---- once a day: "your sign-up opens tomorrow" and "sign-up closes in 3 days" (only if under hours) ----
+    const monthWord = (d) => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
+    const shortDay = (d) => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric", timeZone: "UTC" });
+    const nudgeText = (n) => n.kind === "opens"
+      ? { title: `Your ${monthWord(n.month)} sign-up opens tomorrow`, body: `Pick your ${monthWord(n.month)} shifts starting ${shortDay(n.opens)}. Tip: tap Fill my month to book it all at once.` }
+      : { title: `${monthWord(n.month)} sign-up closes ${shortDay(n.closes)}`, body: `You have ${n.booked} of about ${n.target * 4} hours booked for ${monthWord(n.month)}. Book the rest before it closes.` };
+    const signupNudges = async (force) => {
+      if (!force && !(digestDue && (await rpc("signup_nudge_claim", { p_day: today })))) return null;
+      const list = (await rpc("signup_nudges", { p_today: today })) || [];
+      const subs = vapid ? await subsFor([...new Set(list.map((n) => n.user_id))]) : [];
+      let p = 0, e = 0;
+      for (const n of list) {
+        const t = nudgeText(n), mine = subs.filter((s) => s.user_id === n.user_id);
+        if (mine.length) p += await pushTo(mine, { title: t.title, body: t.body, url: "/#schedule", tag: `signup-${n.kind}-${n.month}` });
+        if (n.reminders) { const m = mail(n.name, t.title, t.body); if (await email(n.email, t.title, m.text.replace("/#home", "/#schedule"), m.html.replace("/#home", "/#schedule").replace("Open my schedule", "Pick my shifts"))) e++; }
+      }
+      return { sent: list.length, pushed: p, emailed: e };
+    };
+    if (q.nudges) {   // send today's sign-up nudges right now (testing): /api/notify?nudges=1 with the CRON_SECRET
+      if (!cronOk) return res.status(401).json({ error: "needs Authorization: Bearer <CRON_SECRET>" });
+      return res.status(200).json({ signupNudges: await signupNudges(true) });
+    }
     if (q.digest) {   // send the HR summary right now (testing):  /api/notify?digest=1  with the CRON_SECRET
       if (!cronOk) return res.status(401).json({ error: "needs Authorization: Bearer <CRON_SECRET>" });
       return res.status(200).json({ hrDigest: await hrDigest(true) });
@@ -164,9 +187,10 @@ module.exports = async (req, res) => {
       const e = mail(m.name, m.title, m.body);
       if (await email(m.email, m.title, e.text, e.html)) emailed++;
     }
-    let digest = null;
+    let digest = null, nudges = null;
     try { digest = await hrDigest(false); } catch (e) { digest = { error: String(e && e.message).slice(0, 120) }; }
-    res.status(200).json({ alerts: due.length, messages: msgs.length, pushed, emailed, push: !!vapid, hrDigest: digest });
+    try { nudges = await signupNudges(false); } catch (e) { nudges = { error: String(e && e.message).slice(0, 120) }; }
+    res.status(200).json({ alerts: due.length, messages: msgs.length, pushed, emailed, push: !!vapid, hrDigest: digest, signupNudges: nudges });
   } catch (e) {
     res.status(500).json({ error: "crash", message: String(e && e.message).slice(0, 200) });
   }

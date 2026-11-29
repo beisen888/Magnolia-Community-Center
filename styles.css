@@ -795,3 +795,7 @@ html.bigtext body{zoom:1.15}
 .quizcta p{margin:0;font-size:16px}
 @media (max-width:560px){.trow{grid-template-columns:14px minmax(0,1fr)}.tacts{grid-column:2;justify-content:flex-start}}
 .campus{margin:10px 0 4px;padding:9px 12px;border-radius:9px;background:color-mix(in srgb,var(--gold) 14%,var(--surface));border:1px solid color-mix(in srgb,var(--gold) 35%,var(--line));font-size:14.5px}
+.signup-banner{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:18px;border-left:6px solid var(--accent)}
+.signup-banner.open{border-left-color:var(--gold);background:color-mix(in srgb,var(--gold) 9%,var(--surface))}
+.signup-banner>div{display:flex;flex-direction:column;gap:3px;font-size:16.5px}
+.signup-banner span{color:var(--muted);font-size:15px}

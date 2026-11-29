@@ -1157,3 +1157,51 @@ drop function if exists public.call_out_guard();
 -- ---------- shift preferences (days / times a DSP likes to work; used by "Fill my week") ----------
 alter table public.employees add column if not exists prefs jsonb;
 grant update (prefs) on public.employees to authenticated;
+
+-- =====================================================================================
+-- Sign-up nudges (safe to re-run): the day before each DSP's sign-up group opens, and 3 days before
+-- sign-up closes for anyone still under their hours. Sent once a day by /api/notify.
+create table if not exists public.signup_nudge_log (day date primary key, sent_at timestamptz not null default now());
+alter table public.signup_nudge_log enable row level security;  -- server only
+
+create or replace function public.signup_nudge_claim(p_day date) returns boolean
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.signup_nudge_log (day) values (p_day) on conflict do nothing;
+  return found;
+end $$;
+
+create or replace function public.signup_nudges(p_today date)
+returns table (user_id uuid, email text, name text, reminders boolean, kind text, month date, opens date, closes date, booked int, target int)
+language sql stable security definer set search_path = public as $$
+  with m as (
+    select (date_trunc('month', p_today) + make_interval(months => k))::date as month from generate_series(1, 2) k
+  ), base as (
+    select emp.id as emp_id, emp.user_id as uid, emp.name as nm, coalesce(emp.weekly_target, 40) as tgt, m.month as mon,
+           public.sign_rank(emp.level, emp.hire_date, emp.priority_month, m.month) as rk, w.lead, w.ii, w.i, w.closes as cl
+    from public.employees emp cross join m cross join lateral public.signup_window(m.month) w
+    where emp.active and emp.user_id is not null
+  ), x as (
+    select base.*,
+           case rk when 'Priority' then lead - 7 when 'Lead DSP' then lead when 'DSP II' then ii else i end as my_open,
+           (select count(*) * 4 from public.dsp_signups s where s.employee_id = base.emp_id
+              and s.shift_date >= base.mon and s.shift_date < (base.mon + interval '1 month')::date)::int as hrs
+    from base
+  )
+  select x.uid, u.email::text, x.nm, coalesce(p.reminders, false), k.kind, x.mon, x.my_open, x.cl, x.hrs, x.tgt
+  from x
+  join auth.users u on u.id = x.uid
+  left join public.profiles p on p.id = x.uid
+  cross join lateral (
+    select 'opens'::text as kind where x.my_open = p_today + 1
+    union all
+    select 'closes' where x.cl = p_today + 3 and x.hrs < x.tgt * 4
+  ) k
+$$;
+
+revoke execute on function public.signup_nudge_claim(date), public.signup_nudges(date) from public, anon, authenticated;
+do $$ begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    grant execute on function public.signup_nudge_claim(date), public.signup_nudges(date) to service_role;
+  end if;
+end $$;
