@@ -310,7 +310,7 @@ function previewBackend(cfg) {
         const out = end <= now && r % 23 !== 0 ? new Date(+end + ((r % 7) - 2) * 60000).toISOString() : null;
         st.timeEntries.push({ id: st.nextId++, employeeId: emp, shiftDate: today, block: a, schedStart: st0.toISOString(), schedEnd: end.toISOString(),
           clockIn: new Date(+st0 + late * 60000).toISOString(), clockOut: out, inLoc: null, outLoc: null, note: "", editedAt: null,
-          place: r % 11 === 0 ? null : (() => { const sg = st.signups.find((y) => y.employeeId === emp && y.date === today && y.block === a), hh = sg && sg.homeId != null && st.homes.find((z) => z.id === sg.homeId); return hh ? "home-" + (hh.name.match(/\d+/) || [""])[0] : "front"; })() });
+          place: r % 11 === 0 ? null : "front" });
       }
     }
     st.clockSeeded = today; write();

@@ -823,3 +823,20 @@ html.bigtext body{zoom:1.15}
 .scanbox.ok{background:var(--good-bg);color:var(--good)}
 .scanbox.off{background:var(--warn-bg);color:var(--warn)}
 .okc{color:var(--good);font-weight:600}
+
+/* ---------- Schedule: month hours bar + two ways to sign up ---------- */
+.monthbar{margin:-2px 0 12px}
+.mbtop{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:15.5px}
+.mbtop>span>b{font-size:20px}
+.mbar{height:14px;border-radius:99px;background:var(--sunk);overflow:hidden;margin:6px 0}
+.mbar i{display:block;height:100%;background:var(--accent);border-radius:99px}
+.mweeks{display:flex;flex-wrap:wrap;gap:6px}
+.mweeks span{font-size:13.5px;padding:4px 10px;border-radius:99px;background:var(--surface);border:1px solid var(--line);color:var(--muted)}
+.mweeks b{color:var(--ink)}
+.signup2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 14px}
+.signup2 .opt{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:var(--surface);font-size:15px}
+.signup2 .opt>b{font-size:16.5px;color:var(--accent)}
+.signup2 .opt span{color:var(--muted)}
+.signup2 .opt .btn{align-self:flex-start;margin-top:auto}
+.signnote{margin:0 0 14px;font-size:15px}
+@media (max-width:600px){.signup2{grid-template-columns:1fr}}

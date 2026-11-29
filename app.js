@@ -425,6 +425,24 @@ function openForMe(emp, ws, we) {
   }
   return list.sort((a, b) => (a.d !== b.d ? (a.d < b.d ? -1 : 1) : a.b - b.b || a.t.sort - b.t.sort));
 }
+/* Schedule header: hours bar for the month (with each week), then the two ways to sign up */
+function monthHeader(emp, mk, hrs, last) {
+  const days = parse(last).getDate(), goal = Math.round(((emp.weeklyTarget || 40) * days) / 7), pct = Math.min(100, goal ? (hrs / goal) * 100 : 0), mon = monthName(mk).split(" ")[0];
+  const weeks = []; for (let ws = weekStart(mk + "-01"); ws <= last; ws = addDays(ws, 7)) {
+    const from = ws < mk + "-01" ? mk + "-01" : ws, to = addDays(ws, 6) > last ? last : addDays(ws, 6);
+    weeks.push({ from, to, h: S.signups.filter((x) => x.employeeId === emp.id && x.date >= from && x.date <= to).length * 4 }); }
+  let h = `<div class="monthbar"><div class="mbtop"><span><b>${hrsTxt(hrs)} hrs</b> signed up for ${mon} <span class="muted">· goal about ${goal}</span></span>${hrs ? `<button class="linkbtn" data-act="printmonth">Print my month</button>` : ""}</div>
+    <div class="mbar" role="img" aria-label="${hrs} of about ${goal} hours"><i style="width:${pct}%"></i></div>
+    <div class="mweeks">${weeks.map((w) => `<span><b>${w.h}h</b> ${fmt(w.from, { month: "short", day: "numeric" })}–${parse(w.to).getDate()}</span>`).join("")}</div></div>`;
+  if (last < TODAY) return h;
+  const w = signupWindow(mk), opens = rankOpens(w, rankOf(emp, mk + "-01"));
+  if (TODAY > w.close) return h + `<p class="muted signnote">${mon} sign-up has closed. Full shifts still take a waitlist.</p>`;
+  if (TODAY < opens) return h + `<p class="muted signnote">${mon} sign-up opens for you on ${long(opens)}. Set your days and times now so Fill my month is ready. <button class="linkbtn" data-act="editprefs">Set days and times</button></p>`;
+  const P = prefsOf(emp);
+  return h + `<div class="signup2">
+    <div class="opt"><b>1. Fill my month</b><span>Your days and times: ${P ? `<b>${esc(prefsText(P))}</b>` : "not set yet"} <button class="linkbtn" data-act="editprefs">${P ? "Change" : "Set them"}</button></span><button class="btn gold" data-act="autofill">Fill my month for me</button></div>
+    <div class="opt"><b>2. Pick shifts yourself</b><span>Tap a day on the calendar, then <b>4 hrs</b> or <b>8 hrs</b>.</span></div></div>`;
+}
 /* Fill my month: plan every week of a month at once (weekly target per week, preferences respected) */
 function monthPlan(emp, mk) {
   const first = `${mk}-01`, last = addDays(addMonth(mk, 1) + "-01", -1), target = emp.weeklyTarget || 40, plan = [], weeks = [];
@@ -458,7 +476,7 @@ function prefsForm(emp, then) {
     <div><span class="eyebrow">Days I like to work</span><div class="togs">${[1, 2, 3, 4, 5, 6, 0].map((d) => tog("day", d, DAYN[d], p.days.includes(d))).join("")}</div></div>
     <div><span class="eyebrow">Times I like to work</span><div class="togs">${BLOCKS.map((b, i) => tog("blk", i, b.label.replace(/\s?(AM|PM)/g, (m) => m.trim().toLowerCase()[0]), p.blocks.includes(i))).join("")}</div></div>
     <div><span class="eyebrow">Longest day</span><div class="togs">${[4, 8].map((n) => `<label class="tog"><input type="radio" name="max" value="${n}"${(p.maxPerDay || 8) === n ? " checked" : ""}><span>${n} hrs</span></label>`).join("")}</div></div>
-    <div class="rowact" style="margin:0;justify-content:flex-start">${then ? `<button type="button" class="btn quiet" data-act="cancelplan">Not now</button><button class="btn gold">Save and build my week</button>` : `<button class="btn">Save preferences</button>`}</div></form>`;
+    <div class="rowact" style="margin:0;justify-content:flex-start">${then === "plan" ? `<button type="button" class="btn quiet" data-act="cancelplan">Not now</button><button class="btn gold">Save and fill my month</button>` : then ? `<button type="button" class="btn quiet" data-act="cancelplan">Cancel</button><button class="btn">Save days and times</button>` : `<button class="btn">Save preferences</button>`}</div></form>`;
 }
 /* a plan that gets me to my weekly target: at most 8 hours a day, back-to-back blocks first */
 function fillPlan(emp, list, hours, target) {
@@ -618,14 +636,13 @@ function viewSchedule() {
   if (emp && emp.teams.length) {
     const last = addDays(addMonth(mk, 1) + "-01", -1), hrs = S.signups.filter((x) => x.employeeId === emp.id && x.date.slice(0, 7) === mk).length * 4;
     if (S.askPrefs) {
-      wk = `<div class="plan ask"><div><b>${prefsOf(emp) ? "Change your preferences" : "First, when do you like to work?"}</b><span class="muted">Fill my month only picks shifts that match. You can change this anytime in My profile.</span></div>${prefsForm(emp, "plan")}</div>`;
+      wk = `<div class="plan ask"><div><b>${prefsOf(emp) ? "Change your preferences" : "First, when do you like to work?"}</b><span class="muted">Fill my month picks shifts on these days and times. Change them any month.</span></div>${prefsForm(emp, S.prefsThen || "plan")}</div>`;
     } else if (S.preview && S.preview.mk === mk) { const P = S.preview, n = P.plan.length;
       wk = `<div class="plan"><div><b>Here's a plan for ${monthName(mk).split(" ")[0]}: ${plural(n, "shift")}, ${n * 4} hrs</b><span class="muted">Dashed tags on the calendar. Each week gets you to about ${P.target} hrs.</span>
         <span class="muted tiny">Using: ${esc(prefsText(prefsOf(emp)))} · <button class="linkbtn" data-act="editprefs">Change</button></span>
         <ul>${P.weeks.map((w) => `<li><b>${fmt(w.from, { month: "short", day: "numeric" })}–${fmt(w.to, { day: "numeric" })}:</b> ${plural(w.n, "shift")} · ${hrsTxt(w.before)} → ${hrsTxt(w.before + w.n * 4)} hrs</li>`).join("")}</ul></div>
         <div class="rowact" style="margin:0"><button class="btn quiet" data-act="cancelplan">Not now</button><button class="btn gold" data-act="bookplan">Book all ${n}</button></div></div>`;
-    } else
-    wk = `<div class="weekhrs"><span><b>${hrsTxt(hrs)} hrs</b> <span class="muted">booked in ${monthName(mk).split(" ")[0]}</span>${hrs ? ` <button class="linkbtn" data-act="printmonth">Print my month</button>` : ""}</span>${last < TODAY ? "" : TODAY > signupWindow(mk).close ? `<span class="muted tiny">Sign-up closed</span>` : TODAY < rankOpens(signupWindow(mk), rankOf(emp, mk + "-01")) ? `<span class="muted tiny">Sign-up opens ${short(rankOpens(signupWindow(mk), rankOf(emp, mk + "-01")))}</span>` : `<button class="btn sm gold" data-act="autofill">Fill my month for me</button>`}</div>`;
+    } else wk = monthHeader(emp, mk, hrs, last);
   }
   return `<div class="grid2"><div><div class="calhead"><button class="iconbtn" data-act="month" data-d="-1" aria-label="Previous month">‹</button><h2>${monthName(mk)}</h2><button class="iconbtn" data-act="month" data-d="1" aria-label="Next month">›</button>
 </div>${wk}
@@ -850,15 +867,10 @@ function viewQuiz() {
    Rules: clock in from 15 min before a shift; up to 5 min after start is on time; no clock-in 15 min after start = no-show;
    no clock-out 30 min after the end = missing. Times are stamped by the server, not the phone. */
 const CLOCK = { early: 15, grace: 5, noShow: 15, forgot: 30, scanMin: 20 };
-/* clock-in points: one QR code per house, plus the front building (good for any shift) */
-const placeName = (code) => (!code ? "" : code === "front" ? "Front building" : `Home ${code.slice(5)}`);
+/* one clock point: the QR code on the front office door. Scan it to clock in, scan it again to clock out. */
+const placeName = (code) => (!code ? "" : code === "front" ? "Front Office" : `Home ${code.slice(5)}`);
 function scanned() {
   try { const x = JSON.parse(localStorage.getItem("magnolia-scan") || "null"); return x && Date.now() - x.t < CLOCK.scanMin * 60000 ? x.code : null; } catch (_) { return null; }
-}
-/* does the scanned place fit the shift? front building fits anything; a house must be the shift's house */
-function placeFits(code, run) {
-  if (!code || code === "front" || !run || run.homeId == null) return true;
-  const h = homeById(run.homeId); return !!h && h.name.replace(/\s+/g, " ").trim().toLowerCase() === placeName(code).toLowerCase();
 }
 const tclock = (d) => new Date(d).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 const mins = (a, b) => Math.round((new Date(a) - new Date(b)) / 60000);
@@ -893,24 +905,24 @@ function viewClock() {
   const runs = shiftRuns(emp.id, today), cur = runs.find((r) => now >= +r.start - CLOCK.early * 60000 && now < +r.end), next = runs.find((r) => +r.start > now);
   const where = (r) => { const t = teamById(r.teamId), p = placeOf(r); return `${esc(t ? t.shortName : "")}${p ? " · " + esc(p) : ""}`; };
   let h = `<section class="card clockcard"><div class="clocknow" data-clock>${tclock(now)}</div><div class="muted clockdate">${long(today)}</div>`;
-  const sc = scanned(), runNow = cur || next;
-  if (!open) h += sc ? `<p class="scanbox ${placeFits(sc, runNow) ? "ok" : "off"}"><b>You're at ${placeName(sc)}</b>${placeFits(sc, runNow) ? "" : `<span>Your shift is at ${esc(placeOf(runNow))}. Check you're at the right house.</span>`}</p>`
-    : `<p class="scanbox"><b>At your house? Scan its QR code</b><span>Point your phone camera at the Magnolia code by the door.</span></p>`;
+  const sc = scanned() === "front", demo = B.mode === "preview";
+  h += sc ? `<p class="scanbox ok"><b>✓ You're at the Front Office</b><span>Tap the button below.</span></p>`
+    : `<p class="scanbox"><b>Scan the QR code on the front office door</b><span>Open your phone camera and point it at the code to ${open ? "clock out" : "clock in"}.</span>${demo ? `<button class="linkbtn" data-act="fakescan">Demo: pretend I scanned it</button>` : ""}</p>`;
   if (open) {
     const st = punchStatus(open);
     h += `<p class="clockstate"><span class="cdot on"></span>Clocked in at <b>${tclock(open.clockIn)}</b>${open.place ? ` at ${placeName(open.place)}` : ""}${open.schedStart ? ` <span class="badge ${st.tone}">${st.label.replace(" · working", "")}</span>` : ""}</p>
       <div class="elapsed">Working for <b data-since="${new Date(open.clockIn).getTime()}">${hm((now - new Date(open.clockIn)) / 36e5)}</b>${open.schedEnd ? ` · shift ends ${tclock(open.schedEnd)}` : ""}</div>
-      <button class="btn clockbtn out" data-act="clockout">Clock out</button>`;
+      <button class="btn clockbtn out" data-act="clockout"${sc ? "" : " disabled"}>Clock out</button>`;
   } else {
     const r = cur || next;
     if (cur) { const late = Math.round((now - cur.start) / 60000);
       h += `<p class="clockstate">${late > CLOCK.grace ? `<span class="badge warn">${late} min late</span> ` : ""}Your shift: <b>${timeRange(cur, cur.last > cur.block)}</b><br><span class="muted">${where(cur)}</span></p>`; }
-    else if (next) h += `<p class="clockstate">Next shift: <b>${timeRange(next, next.last > next.block)}</b><br><span class="muted">${where(next)} · you can clock in at ${tclock(+next.start - CLOCK.early * 60000)}</span></p>`;
+    else if (next) h += `<p class="clockstate">Next shift: <b>${timeRange(next, next.last > next.block)}</b><br><span class="muted">${where(next)} · get to campus by ${tclock(+next.start - 5 * 60000)}</span></p>`;
     else h += `<p class="clockstate muted">No shift scheduled right now.</p>`;
-    h += cur ? `<button class="btn clockbtn in" data-act="clockin">Clock in</button>`
-      : `<button class="btn clockbtn in" disabled>Clock in</button><p style="margin:8px 0 0"><button class="linkbtn" data-act="clockin" data-unsched="1">Covering a shift that isn't on the schedule? Clock in anyway</button></p>`;
+    h += cur ? `<button class="btn clockbtn in" data-act="clockin"${sc ? "" : " disabled"}>Clock in</button>`
+      : `<button class="btn clockbtn in" disabled>Clock in</button>${sc ? `<p style="margin:8px 0 0"><button class="linkbtn" data-act="clockin" data-unsched="1">Covering a shift that isn't on the schedule? Clock in anyway</button></p>` : ""}`;
   }
-  h += `<p class="muted tiny" style="margin:12px 0 0">Your time is stamped by Magnolia's system, not your phone.</p></section>`;
+  h += `<p class="muted tiny" style="margin:12px 0 0">Get to campus 5 minutes early. Your time is stamped by Magnolia's system, not your phone.</p></section>`;
   // this week
   const ws = weekStart(today), wk = mine.filter((x) => (x.shiftDate || x.clockIn.slice(0, 10)) >= ws), total = wk.reduce((a, x) => a + hoursOf(x), 0);
   h += `<section class="card" style="margin-top:16px"><div class="sec-title"><h2 style="margin:0">This week</h2><b>${hm(total)} worked</b></div>`;
@@ -941,7 +953,7 @@ function hrTime() {
     const e = empById(x.id), t = x.r && teamById(x.r.teamId), fixing = x.e && S.fixTime === x.e.id;
     h += `<tr><td><b>${esc(e ? e.name : "?")}</b>${x.e && x.e.inLoc ? ` <a class="tiny" target="_blank" rel="noopener" href="https://maps.google.com/?q=${x.e.inLoc.lat},${x.e.inLoc.lng}">map</a>` : ""}</td>
       <td>${x.r ? `${timeRange(x.r, x.r.last > x.r.block)}<br><span class="muted tiny">${esc(t ? t.shortName : "")}${placeOf(x.r) ? " · " + esc(placeOf(x.r)) : ""}</span>` : '<span class="muted">Not scheduled</span>'}</td>
-      <td>${x.e ? `${tclock(x.e.clockIn)}<br><span class="tiny ${!x.e.place ? "muted" : placeFits(x.e.place, x.r) ? "okc" : "warnc"}">${x.e.place ? (placeFits(x.e.place, x.r) ? "✓ " : "Wrong house: ") + placeName(x.e.place) : "No scan"}</span>` : "–"}</td><td>${x.e && x.e.clockOut ? tclock(x.e.clockOut) : x.e ? "working" : "–"}</td><td>${x.e && x.e.clockOut ? hm(hoursOf(x.e)) : "–"}</td>
+      <td>${x.e ? `${tclock(x.e.clockIn)}<br><span class="tiny ${x.e.place ? "okc" : "warnc"}">${x.e.place ? "✓ " + placeName(x.e.place) : "No scan"}</span>` : "–"}</td><td>${x.e && x.e.clockOut ? tclock(x.e.clockOut) : x.e ? "working" : "–"}</td><td>${x.e && x.e.clockOut ? hm(hoursOf(x.e)) : "–"}</td>
       <td><span class="badge ${x.st.tone}">${x.st.label}</span>${x.e && x.e.editedAt ? `<br><span class="muted tiny">Fixed${x.e.note ? ": " + esc(x.e.note) : ""}</span>` : ""}</td>
       <td style="text-align:right">${x.e ? `<button class="btn quiet sm" data-act="fixtime" data-id="${x.e.id}">${fixing ? "Close" : "Fix"}</button>` : ""}</td></tr>`;
     if (fixing) {
@@ -955,7 +967,7 @@ function hrTime() {
   }
   if (!rows.length) h += `<tr><td colspan="7" class="muted" style="text-align:center;padding:20px">No shifts or clock-ins this day.</td></tr>`;
   h += `</tbody></table></div><div class="rowact"><button class="btn ghost" data-act="timecsv">Download hours for payroll (this week, CSV)</button></div>
-    <p class="muted tiny">✓ = scanned the QR code at the right house (or the front building). On time = clocked in by 5 minutes after the start. No-show = not clocked in 15 minutes after the start. Times are stamped by the server.</p>`;
+    <p class="muted tiny">✓ = scanned the QR code on the front office door. On time = clocked in by 5 minutes after the start. No-show = not clocked in 15 minutes after the start. Times are stamped by the server.</p>`;
   return h;
 }
 function viewHR() {
@@ -1276,16 +1288,17 @@ const actions = {
   },
   clockin: async (d) => {
     if (d.unsched && !confirm("You're not on the schedule right now. Clock in anyway? HR will see it as unscheduled.")) return;
-    const emp = myEmp(), sc = scanned(), run = shiftRuns(emp.id, iso(new Date())).find((r) => Date.now() >= +r.start - CLOCK.early * 60000 && Date.now() < +r.end);
-    if (sc && !placeFits(sc, run) && !confirm(`You scanned ${placeName(sc)}, but your shift is at ${placeOf(run)}. Clock in anyway? HR will see it.`)) return;
+    const sc = scanned();
+    if (sc !== "front") return toast("Scan the QR code on the front office door first.");
     toast("Clocking in…"); const loc = await getLoc();
     act(async () => { const e = await B.clockIn(loc, sc); try { localStorage.removeItem("magnolia-scan"); } catch (_) {} return e; }, (e) => { const st = punchStatus(e); return `Clocked in at ${tclock(e.clockIn)}.${e.schedStart ? " " + st.label.replace(" · working", "") + "." : ""} Have a good shift!`; });
   },
   clockout: async () => {
-    if (!confirm("Clock out now?")) return;
+    if (scanned() !== "front") return toast("Scan the QR code on the front office door to clock out.");
     toast("Clocking out…"); const loc = await getLoc();
-    act(() => B.clockOut(loc), (e) => `Clocked out at ${tclock(e.clockOut)}. You worked ${hm(hoursOf(e))}. Thank you!`);
+    act(async () => { const e = await B.clockOut(loc); try { localStorage.removeItem("magnolia-scan"); } catch (_) {} return e; }, (e) => `Clocked out at ${tclock(e.clockOut)}. You worked ${hm(hoursOf(e))}. Thank you!`);
   },
+  fakescan: () => { try { localStorage.setItem("magnolia-scan", JSON.stringify({ code: "front", t: Date.now() })); } catch (_) {} render(); },
   timeday: (d) => { S.timeDay = addDays(S.timeDay || TODAY, +d.d); S.fixTime = null; const dd = parse(S.timeDay); S.y = dd.getFullYear(); S.m = dd.getMonth(); refresh(); },
   fixtime: (d) => { S.fixTime = S.fixTime === +d.id ? null : +d.id; render(); },
   timecsv: () => {
@@ -1391,13 +1404,13 @@ const actions = {
   promote: (d) => { const e = empById(d.id); if (e && confirm(`Promote ${d.name} to DSP II?`)) act(() => B.hrSaveEmployee({ ...e, level: "DSP II" }), `${d.name} is now a DSP II.`); },
   autofill: () => {
     const emp = myEmp(), mk = `${S.y}-${pad(S.m + 1)}`;
-    if (!prefsOf(emp)) { S.askPrefs = true; S.preview = null; return render(); }
+    if (!prefsOf(emp)) { S.askPrefs = true; S.prefsThen = "plan"; S.preview = null; return render(); }
     S.askPrefs = false;
     const P = monthPlan(emp, mk);
     if (!P.plan.length) { S.preview = null; render(); return toast(`No open shifts match your preferences in ${monthName(mk).split(" ")[0]}. Sign-up may not be open yet, or you're already at your hours.`); }
     S.preview = P; render();
   },
-  editprefs: () => { S.askPrefs = true; S.preview = null; render(); },
+  editprefs: () => { S.askPrefs = true; S.prefsThen = "sched"; S.preview = null; render(); },
   cancelplan: () => { S.preview = null; S.askPrefs = false; render(); },
   bookplan: () => {
     const P = S.preview; if (!P) return; S.preview = null; let ok = 0;
@@ -1486,6 +1499,7 @@ document.addEventListener("submit", (ev) => {
     if (!prefs.days.length || !prefs.blocks.length) return toast("Pick at least one day and one time.");
     const emp = myEmp(); emp.prefs = prefs;   // show it right away; the save below confirms
     if (f.dataset.then === "plan") { act(() => B.updateMe({ prefs }), "Preferences saved.").then(() => actions.autofill()); }
+    else if (f.dataset.then === "sched") { S.askPrefs = false; act(() => B.updateMe({ prefs }), "Days and times saved. Tap Fill my month for me when you're ready."); }
     else act(() => B.updateMe({ prefs }), "Preferences saved.");
   }
   if (kind === "timeoff") { const day = String(fd.get("day")); if (day) act(() => B.addTimeOff(day, String(fd.get("note") || "").trim().slice(0, 120)), `${short(day)} marked as a day you can't work.`); }
@@ -1515,7 +1529,7 @@ window.MagnoliaApp = {
 const h0 = location.hash.slice(1);
 if (TABS.some((t) => t.id === h0)) S.tab = h0;
 { const at = new URLSearchParams(location.search).get("at");
-  if (at && /^(home-\d{1,2}|front)$/.test(at)) {
+  if (at === "front") {
     try { localStorage.setItem("magnolia-scan", JSON.stringify({ code: at, t: Date.now() })); } catch (_) {}
     S.tab = "clock"; history.replaceState(null, "", location.pathname + "#clock");
   } }
