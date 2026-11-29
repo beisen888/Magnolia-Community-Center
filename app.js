@@ -242,6 +242,12 @@ $("signin-form").addEventListener("submit", async (e) => {
 });
 const applyTheme = (t) => (t ? (document.documentElement.dataset.theme = t) : delete document.documentElement.dataset.theme);
 try { applyTheme(localStorage.getItem("magnolia-theme")); } catch (_) {}
+/* Bigger text: one tap, remembered on this device */
+(() => {
+  const b = $("textsize"), sync = () => { const on = document.documentElement.classList.contains("bigtext"); b.setAttribute("aria-pressed", on); b.setAttribute("aria-label", on ? "Make text normal size" : "Make text bigger"); b.title = on ? "Normal text" : "Bigger text"; };
+  b.onclick = () => { const on = document.documentElement.classList.toggle("bigtext"); try { localStorage.setItem("magnolia-bigtext", on ? "1" : "0"); } catch (_) {} sync(); toast(on ? "Bigger text is on. Tap AA again to go back." : "Text is back to normal size."); };
+  sync();
+})();
 $("theme").onclick = () => {
   const cur = document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   const next = cur === "dark" ? "light" : "dark"; applyTheme(next); try { localStorage.setItem("magnolia-theme", next); } catch (_) {}
@@ -1000,7 +1006,7 @@ function hrTeams() {
       <label>How it's staffed<select name="staffing">${Object.entries(STAFFING).map(([k, l]) => `<option value="${k}"${k === (t.staffing || "fixed") ? " selected" : ""}>${l}</option>`).join("")}</select></label>
       <label class="wide">Description<input name="desc" value="${esc(t.description)}" maxlength="400"></label>
       <label class="wide">Activities (comma separated)<input name="acts" value="${esc(t.activities.join(", "))}"></label>
-      <div class="wide"><span class="eyebrow">Needed per block${per}</span><div class="needs">${BLOCKS.map((b, i) => `<label>${b.label}<input name="need${i}" type="number" min="0" max="50" value="${t.needs[i] || 0}"></label>`).join("")}</div></div>
+      <div class="wide"><span class="eyebrow">Needed per block${per} · 0 = not worked, at least 2 otherwise</span><div class="needs">${BLOCKS.map((b, i) => `<label>${b.label}<input name="need${i}" type="number" min="0" max="50" value="${t.needs[i] || 0}"></label>`).join("")}</div></div>
       <div class="wide checks"><label><input type="checkbox" name="license" ${t.needsLicense ? "checked" : ""}> Driver's license required</label>${t.id ? `<label><input type="checkbox" name="active" checked> Active</label>` : ""}</div>
       <div class="wide rowact" style="margin:0"><button type="button" class="btn quiet" data-act="cancelteam">Cancel</button><button class="btn">Save team</button></div></form>`;
   }
@@ -1191,7 +1197,8 @@ const actions = {
   cancelplan: () => { S.preview = null; S.askPrefs = false; render(); },
   bookplan: () => {
     const P = S.preview; if (!P) return; S.preview = null; let ok = 0;
-    bookAndCheer(P.plan[0].d, async () => { for (const x of P.plan) { try { await B.take({ date: x.d, block: x.b, teamId: x.t.id, homeId: x.pick.homeId, clusterNo: x.pick.clusterNo }); ok++; } catch (_) {} } }, () => `Booked ${plural(ok, "shift")} (${ok * 4} hours) for ${monthName(P.mk).split(" ")[0]}.`);
+    act(async () => { for (const x of P.plan) { try { await B.take({ date: x.d, block: x.b, teamId: x.t.id, homeId: x.pick.homeId, clusterNo: x.pick.clusterNo }); ok++; } catch (_) {} } }, "Booking…")
+      .then(() => toast(ok === P.plan.length ? `Done! You're booked for ${plural(ok, "shift")} (${ok * 4} hours) in ${monthName(P.mk).split(" ")[0]}.` : `Booked ${ok} of ${P.plan.length} shifts. Someone else took the rest first, so pick those on the calendar.`));
   },
   booktemp: (d) => { const sl = slotFrom(d); S.tempHist = null; act(() => B.setTemps(sl, tempN(sl) + 1), `Temp booked${placeOf(sl) ? " for " + placeOf(sl) : ""}.`); },
   bookrow: (d) => {
@@ -1282,6 +1289,8 @@ document.addEventListener("submit", (ev) => {
     const t = { id: +fd.get("id") || null, name: String(fd.get("name")).trim(), shortName: String(fd.get("short") || fd.get("name")).trim().slice(0, 24), description: String(fd.get("desc")).trim(),
       activities: String(fd.get("acts")).split(",").map((x) => x.trim()).filter(Boolean), needs: BLOCKS.map((_, i) => Math.max(0, +fd.get("need" + i) || 0)),
       staffing: fd.get("staffing") || "fixed", color: +fd.get("color") || 0, needsLicense: !!fd.get("license"), active: fd.get("id") ? !!fd.get("active") : true };
+    // Magnolia rule: every shift a team works needs at least 2 DSPs
+    if (t.needs.some((n) => n === 1)) { t.needs = t.needs.map((n) => (n === 1 ? 2 : n)); toast("Every shift needs at least 2 DSPs, so blocks set to 1 were saved as 2."); }
     act(async () => { await B.saveTeam(t); S.editTeam = null; }, "Team saved.");
   }
 });
