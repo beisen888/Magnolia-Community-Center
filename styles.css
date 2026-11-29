@@ -799,3 +799,22 @@ html.bigtext body{zoom:1.15}
 .signup-banner.open{border-left-color:var(--gold);background:color-mix(in srgb,var(--gold) 9%,var(--surface))}
 .signup-banner>div{display:flex;flex-direction:column;gap:3px;font-size:16.5px}
 .signup-banner span{color:var(--muted);font-size:15px}
+
+/* ---------- time clock ---------- */
+.badge.bad{background:var(--warn);color:#fff}
+.clockcard{text-align:center;padding:26px 18px}
+.clocknow{font-family:var(--f-display);font-size:56px;font-weight:700;line-height:1.05;color:var(--accent);font-variant-numeric:tabular-nums}
+.clockdate{font-size:15px;margin-top:4px}
+.clockstate{font-size:17px;margin:18px 0 6px;line-height:1.5}
+.cdot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:8px;vertical-align:1px}
+.cdot.on{background:var(--good);box-shadow:0 0 0 4px var(--good-bg)}
+.elapsed{font-size:16px;margin-bottom:4px}
+.elapsed b{font-variant-numeric:tabular-nums}
+.clockbtn{display:block;width:100%;max-width:360px;margin:16px auto 0;font-size:22px;min-height:72px;border-radius:16px}
+.clockbtn.in{background:var(--accent);border-color:var(--accent)}
+.clockbtn.out{background:var(--gold);border-color:var(--gold);color:#2a1d00}
+.clockbtn:disabled{opacity:.4;cursor:not-allowed}
+.punches{display:flex;flex-direction:column}
+.punch{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:11px 0;border-top:1px solid var(--line);font-size:15.5px}
+.punch:first-child{border-top:0}
+.fixform{grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}

@@ -4,6 +4,7 @@
 const CFG = window.MAGNOLIA, BLOCKS = CFG.blocks;
 const TABS = [
   { id: "home", label: "My week" },
+  { id: "clock", label: "Clock in" },
   { id: "schedule", label: "Schedule" },
   { id: "teams", label: "Team" },
   { id: "hr", label: "HR", admin: true },
@@ -302,8 +303,17 @@ function untilText(ms) {
   const m = Math.round(ms / 60000), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mm = m % 60;
   return "Starts in " + (d ? `${d}d ${h}h` : h ? `${h}h ${mm}m` : `${mm} min`);
 }
+let clockTimer;
+function startClock() {
+  clearInterval(clockTimer);
+  if (!document.querySelector("[data-clock],[data-since]")) return;
+  clockTimer = setInterval(() => {
+    document.querySelectorAll("[data-clock]").forEach((el) => { el.textContent = tclock(Date.now()); });
+    document.querySelectorAll("[data-since]").forEach((el) => { el.textContent = hm((Date.now() - +el.dataset.since) / 36e5); });
+  }, 1000);
+}
 function startCountdowns() {
-  clearInterval(countdownTimer);
+  clearInterval(countdownTimer); startClock();
   const tick = () => document.querySelectorAll("[data-at]").forEach((el) => { el.textContent = untilText(+el.dataset.at - Date.now()); });
   tick(); if (document.querySelector("[data-at]")) countdownTimer = setInterval(tick, 30000);
 }
@@ -313,7 +323,7 @@ function render() {
   const v = $("view");
   if (B && B.mode === "live" && !S.me) { v.innerHTML = signedOut(); $("footer").textContent = ""; return; }
   if (!S.loaded) { v.innerHTML = `<div class="empty">Loading the schedule…</div>`; return; }
-  const views = { home: viewHome, schedule: viewSchedule, teams: viewTeams, quiz: viewQuiz, hr: viewHR, profile: viewProfile };
+  const views = { home: viewHome, clock: viewClock, schedule: viewSchedule, teams: viewTeams, quiz: viewQuiz, hr: viewHR, profile: viewProfile };
   if (S.tab === "hr" && !isAdmin()) S.tab = "home";
   v.innerHTML = (views[S.tab] || viewHome)();
   const key = [S.tab, S.weekRef, S.hrSub, S.hrWeekRef, S.tempFrom, S.y, S.m, S.quiz.i, S.resMonth].join("|");
@@ -345,7 +355,7 @@ function renderNotice() {
   let h = S.settings.announcement ? `<div class="announce" role="note"><span class="eyebrow">Announcement</span><p>${esc(S.settings.announcement)}</p></div>` : "";
   if (S.notice) h += `<p class="notice" role="status">${esc(S.notice)}</p>`;
   if (S.noAdmin && S.me && !S.me.isAdmin) h += `<p class="notice info">This schedule has no HR admin yet. If you run it, <button class="btn sm" data-act="claim">Claim admin</button></p>`;
-  if (isAdmin() && S.loaded && S.tab === "hr" && S.hrSub !== "temps" && S.hrSub !== "coverage") {
+  if (isAdmin() && S.loaded && S.tab === "hr" && !["temps", "coverage", "time"].includes(S.hrSub)) {
     const n = sumOpen(openSoon());
     if (n) h += `<p class="notice info hrnote"><span><b>HR: ${plural(n, "spot")} still open in the next 3 days.</b> DSPs can't cancel these any more, so they need a temp or an assignment.</span> <button class="btn sm" data-act="gotemps">See temps needed</button></p>`;
   }
@@ -836,9 +846,108 @@ function viewQuiz() {
 }
 
 /* ---------- HR ---------- */
+/* ---------- TIME CLOCK ----------
+   Rules: clock in from 15 min before a shift; up to 5 min after start is on time; no clock-in 15 min after start = no-show;
+   no clock-out 30 min after the end = missing. Times are stamped by the server, not the phone. */
+const CLOCK = { early: 15, grace: 5, noShow: 15, forgot: 30 };
+const tclock = (d) => new Date(d).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+const mins = (a, b) => Math.round((new Date(a) - new Date(b)) / 60000);
+const hoursOf = (e) => (e.clockOut ? (new Date(e.clockOut) - new Date(e.clockIn)) / 36e5 : 0);
+const hm = (h) => { const m = Math.round(h * 60); return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`; };
+/* my shifts on a date, back-to-back blocks merged: [{date, block, last, teamId, homeId, clusterNo, start, end}] */
+function shiftRuns(empId, date) {
+  const xs = S.signups.filter((x) => x.employeeId === empId && x.date === date).sort((a, b) => a.block - b.block), out = [];
+  for (const x of xs) { const r = out[out.length - 1]; if (r && r.last === x.block - 1) { r.last = x.block; r.end = new Date(+shiftStart(date, x.block) + 4 * 36e5); } else out.push({ ...x, last: x.block, start: shiftStart(date, x.block), end: new Date(+shiftStart(date, x.block) + 4 * 36e5) }); }
+  return out;
+}
+/* how a punch looks against the schedule: { label, tone: good | warn | bad | "" } */
+function punchStatus(e, now = Date.now()) {
+  if (!e.schedStart) return { label: "No shift scheduled", tone: "warn" };
+  const late = mins(e.clockIn, e.schedStart), parts = [];
+  let tone = "good";
+  if (late > CLOCK.grace) { parts.push(`Late ${late} min`); tone = "warn"; }
+  if (e.clockOut) { const early = mins(e.schedEnd, e.clockOut); if (early > CLOCK.grace) { parts.push(`Left ${early} min early`); tone = "warn"; } }
+  else if (now > +new Date(e.schedEnd) + CLOCK.forgot * 60000) { parts.push("No clock-out"); tone = "bad"; }
+  return { label: parts.join(" · ") || (e.clockOut ? "On time" : "On time · working"), tone };
+}
+function getLoc() {   // best effort: a few seconds, then go on without it
+  return new Promise((res) => { if (!navigator.geolocation) return res(null);
+    const t = setTimeout(() => res(null), 6000);
+    navigator.geolocation.getCurrentPosition((p) => { clearTimeout(t); res({ lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy) }); }, () => { clearTimeout(t); res(null); }, { enableHighAccuracy: true, timeout: 5500, maximumAge: 60000 }); });
+}
+function viewClock() {
+  const emp = myEmp(); if (!emp) return `<div class="empty">Loading…</div>`;
+  const now = Date.now(), today = iso(new Date());
+  const mine = (S.timeEntries || []).filter((x) => x.employeeId === emp.id).sort((a, b) => (a.clockIn < b.clockIn ? 1 : -1));
+  const open = mine.find((x) => !x.clockOut);
+  const runs = shiftRuns(emp.id, today), cur = runs.find((r) => now >= +r.start - CLOCK.early * 60000 && now < +r.end), next = runs.find((r) => +r.start > now);
+  const where = (r) => { const t = teamById(r.teamId), p = placeOf(r); return `${esc(t ? t.shortName : "")}${p ? " · " + esc(p) : ""}`; };
+  let h = `<section class="card clockcard"><div class="clocknow" data-clock>${tclock(now)}</div><div class="muted clockdate">${long(today)}</div>`;
+  if (open) {
+    const st = punchStatus(open);
+    h += `<p class="clockstate"><span class="cdot on"></span>Clocked in at <b>${tclock(open.clockIn)}</b>${open.schedStart ? ` <span class="badge ${st.tone}">${st.label.replace(" · working", "")}</span>` : ""}</p>
+      <div class="elapsed">Working for <b data-since="${new Date(open.clockIn).getTime()}">${hm((now - new Date(open.clockIn)) / 36e5)}</b>${open.schedEnd ? ` · shift ends ${tclock(open.schedEnd)}` : ""}</div>
+      <button class="btn clockbtn out" data-act="clockout">Clock out</button>`;
+  } else {
+    const r = cur || next;
+    if (cur) { const late = Math.round((now - cur.start) / 60000);
+      h += `<p class="clockstate">${late > CLOCK.grace ? `<span class="badge warn">${late} min late</span> ` : ""}Your shift: <b>${timeRange(cur, cur.last > cur.block)}</b><br><span class="muted">${where(cur)}</span></p>`; }
+    else if (next) h += `<p class="clockstate">Next shift: <b>${timeRange(next, next.last > next.block)}</b><br><span class="muted">${where(next)} · you can clock in at ${tclock(+next.start - CLOCK.early * 60000)}</span></p>`;
+    else h += `<p class="clockstate muted">No shift scheduled right now.</p>`;
+    h += cur ? `<button class="btn clockbtn in" data-act="clockin">Clock in</button>`
+      : `<button class="btn clockbtn in" disabled>Clock in</button><p style="margin:8px 0 0"><button class="linkbtn" data-act="clockin" data-unsched="1">Covering a shift that isn't on the schedule? Clock in anyway</button></p>`;
+  }
+  h += `<p class="muted tiny" style="margin:12px 0 0">Your time is stamped by Magnolia's system, not your phone.</p></section>`;
+  // this week
+  const ws = weekStart(today), wk = mine.filter((x) => (x.shiftDate || x.clockIn.slice(0, 10)) >= ws), total = wk.reduce((a, x) => a + hoursOf(x), 0);
+  h += `<section class="card" style="margin-top:16px"><div class="sec-title"><h2 style="margin:0">This week</h2><b>${hm(total)} worked</b></div>`;
+  h += wk.length ? `<div class="punches">${wk.map((x) => { const st = punchStatus(x); return `<div class="punch"><b>${short(x.shiftDate || x.clockIn.slice(0, 10))}</b><span>${tclock(x.clockIn)} – ${x.clockOut ? tclock(x.clockOut) : "now"}</span><span class="badge ${st.tone}">${st.label}</span>${x.editedAt ? `<span class="muted tiny">Fixed by HR${x.note ? ": " + esc(x.note) : ""}</span>` : ""}</div>`; }).join("")}</div>` : `<p class="muted" style="margin:0">No clock-ins yet this week.</p>`;
+  return h + `<p class="muted tiny" style="margin:10px 0 0">Forgot to clock in or out? Tell your Lead DSP or HR; they can fix it.</p></section>`;
+}
+/* HR: who's in today, who's late, who never showed, who forgot to clock out */
+function hrTime() {
+  const d = S.timeDay || TODAY, now = Date.now(), entries = (S.timeEntries || []).filter((x) => (x.shiftDate || x.clockIn.slice(0, 10)) === d);
+  const rows = [], used = new Set();
+  const emps = [...new Set(S.signups.filter((x) => x.date === d).map((x) => x.employeeId))];
+  for (const id of emps) for (const r of shiftRuns(id, d)) {
+    const e = entries.find((x) => x.employeeId === id && x.shiftDate === d && x.block === r.block);
+    if (e) { used.add(e.id); rows.push({ id, r, e, st: punchStatus(e, now) }); continue; }
+    const callout = (S.callouts || []).some((c) => c.employeeId === id && c.date === d && c.block >= r.block && c.block <= r.last);
+    const st = callout ? { label: "Called out", tone: "" } : now < +r.start ? { label: "Not started", tone: "" } : now < +r.start + CLOCK.noShow * 60000 ? { label: "Not in yet", tone: "warn" } : { label: "No-show", tone: "bad" };
+    rows.push({ id, r, e: null, st });
+  }
+  for (const e of entries) if (!used.has(e.id)) rows.push({ id: e.employeeId, r: null, e, st: punchStatus(e, now) });
+  const order = { bad: 0, warn: 1, good: 3, "": 2 };
+  rows.sort((a, b) => order[a.st.tone] - order[b.st.tone] || ((a.r ? +a.r.start : 0) - (b.r ? +b.r.start : 0)));
+  const count = (f) => rows.filter(f).length;
+  const c = { in: count((x) => x.e && !x.e.clockOut), late: count((x) => /Late/.test(x.st.label)), noshow: count((x) => x.st.label === "No-show"), missing: count((x) => /No clock-out/.test(x.st.label)) };
+  let h = `<div class="sec-title"><h2>Time clock</h2><div class="weeknav"><button data-act="timeday" data-d="-1" aria-label="Previous day">‹</button><b style="min-width:9em;text-align:center">${d === TODAY ? "Today" : short(d)}</b><button data-act="timeday" data-d="1" aria-label="Next day">›</button></div></div>
+    <div class="cards"><div class="card kpi"><div class="v">${c.in}</div><div class="k">clocked in now</div></div><div class="card kpi${c.late ? " warn" : ""}"><div class="v">${c.late}</div><div class="k">late</div></div><div class="card kpi${c.noshow ? " warn" : ""}"><div class="v">${c.noshow}</div><div class="k">no-shows</div></div><div class="card kpi${c.missing ? " warn" : ""}"><div class="v">${c.missing}</div><div class="k">no clock-out</div></div></div>`;
+  h += `<div class="tw"><table class="data"><thead><tr><th>Name</th><th>Shift</th><th>In</th><th>Out</th><th>Hours</th><th>Status</th><th></th></tr></thead><tbody>`;
+  for (const x of rows) {
+    const e = empById(x.id), t = x.r && teamById(x.r.teamId), fixing = x.e && S.fixTime === x.e.id;
+    h += `<tr><td><b>${esc(e ? e.name : "?")}</b>${x.e && x.e.inLoc ? ` <a class="tiny" target="_blank" rel="noopener" href="https://maps.google.com/?q=${x.e.inLoc.lat},${x.e.inLoc.lng}">map</a>` : ""}</td>
+      <td>${x.r ? `${timeRange(x.r, x.r.last > x.r.block)}<br><span class="muted tiny">${esc(t ? t.shortName : "")}${placeOf(x.r) ? " · " + esc(placeOf(x.r)) : ""}</span>` : '<span class="muted">Not scheduled</span>'}</td>
+      <td>${x.e ? tclock(x.e.clockIn) : "–"}</td><td>${x.e && x.e.clockOut ? tclock(x.e.clockOut) : x.e ? "working" : "–"}</td><td>${x.e && x.e.clockOut ? hm(hoursOf(x.e)) : "–"}</td>
+      <td><span class="badge ${x.st.tone}">${x.st.label}</span>${x.e && x.e.editedAt ? `<br><span class="muted tiny">Fixed${x.e.note ? ": " + esc(x.e.note) : ""}</span>` : ""}</td>
+      <td style="text-align:right">${x.e ? `<button class="btn quiet sm" data-act="fixtime" data-id="${x.e.id}">${fixing ? "Close" : "Fix"}</button>` : ""}</td></tr>`;
+    if (fixing) {
+      const loc = (v) => { const z = new Date(v); return new Date(z - z.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
+      h += `<tr><td colspan="7"><form class="form fixform" data-form="fixtime"><input type="hidden" name="id" value="${x.e.id}">
+        <label>Clock in<input type="datetime-local" name="in" value="${loc(x.e.clockIn)}" required></label>
+        <label>Clock out<input type="datetime-local" name="out" value="${x.e.clockOut ? loc(x.e.clockOut) : ""}"></label>
+        <label class="wide">Reason (kept on record)<input name="note" maxlength="300" value="${esc(x.e.note || "")}" placeholder="e.g. forgot to clock out, confirmed with Lead DSP" required></label>
+        <div class="wide rowact" style="margin:0"><button type="button" class="btn quiet" data-act="fixtime" data-id="${x.e.id}">Cancel</button><button class="btn">Save</button></div></form></td></tr>`;
+    }
+  }
+  if (!rows.length) h += `<tr><td colspan="7" class="muted" style="text-align:center;padding:20px">No shifts or clock-ins this day.</td></tr>`;
+  h += `</tbody></table></div><div class="rowact"><button class="btn ghost" data-act="timecsv">Download hours for payroll (this week, CSV)</button></div>
+    <p class="muted tiny">On time = clocked in by 5 minutes after the start. No-show = not clocked in 15 minutes after the start. Times are stamped by the server.</p>`;
+  return h;
+}
 function viewHR() {
-  const subs = [["coverage", "Coverage"], ["temps", "Temps needed"], ["people", "Employees"], ["residents", "Residents & clusters"], ["teams", "Teams & staffing"], ["homes", "Homes"], ["settings", "Settings"]];
-  const body = { coverage: hrCoverage, temps: hrTemps, people: hrPeople, residents: hrResidents, teams: hrTeams, homes: hrHomes, settings: hrSettings }[S.hrSub]();
+  const subs = [["coverage", "Coverage"], ["time", "Time clock"], ["temps", "Temps needed"], ["people", "Employees"], ["residents", "Residents & clusters"], ["teams", "Teams & staffing"], ["homes", "Homes"], ["settings", "Settings"]];
+  const body = { coverage: hrCoverage, time: hrTime, temps: hrTemps, people: hrPeople, residents: hrResidents, teams: hrTeams, homes: hrHomes, settings: hrSettings }[S.hrSub]();
   return `<div class="subtabs">${subs.map(([id, l]) => `<button data-act="hrsub" data-sub="${id}" aria-pressed="${S.hrSub === id}">${l}</button>`).join("")}</div>${body}`;
 }
 function hrWeekNav() {
@@ -944,6 +1053,12 @@ function hrToday(ws, pub) {
   const noLogin = S.employees.filter((e) => e.active !== false && !e.userId && e.email).length;
   const rows = [];
   const row = (tone, title, sub, btn, extra = "") => rows.push(`<li class="${tone}"><div><b>${title}</b>${sub ? `<span class="muted">${sub}</span>` : ""}</div>${btn}${extra}</li>`);
+  // time clock problems today
+  { const now = Date.now(), ents = (S.timeEntries || []).filter((x) => (x.shiftDate || x.clockIn.slice(0, 10)) === TODAY); let ns = 0, miss = 0;
+    for (const id of [...new Set(S.signups.filter((x) => x.date === TODAY).map((x) => x.employeeId))]) for (const r of shiftRuns(id, TODAY))
+      if (now > +r.start + CLOCK.noShow * 60000 && !ents.some((x) => x.employeeId === id && x.block === r.block) && !(S.callouts || []).some((c) => c.employeeId === id && c.date === TODAY && c.block >= r.block && c.block <= r.last)) ns++;
+    miss = ents.filter((x) => !x.clockOut && x.schedEnd && now > +new Date(x.schedEnd) + CLOCK.forgot * 60000).length;
+    if (ns || miss) rows.push(`<li class="hot"><div><b>${[ns ? plural(ns, "no-show") : "", miss ? plural(miss, "missing clock-out") : ""].filter(Boolean).join(" · ")} today</b><span class="muted">From the time clock.</span></div><button class="btn sm" data-act="hrsub" data-sub="time">Open Time clock</button></li>`); }
   if (nSoon) row("hot", `${plural(nSoon, "spot")} need temps in the next 3 days`, "DSPs can't cancel these any more.", `<button class="btn sm" data-act="gotemps">Book temps</button>`);
   if (calls.length) row("hot", `${plural(calls.length, "call-out")} need${calls.length === 1 ? "s" : ""} cover`, calls.slice(0, 2).map((c) => { const e = empById(c.employeeId); return `${esc(e ? e.name.split(" ")[0] : "A DSP")}: ${esc(slotText(c))}`; }).join(" · "), `<button class="btn sm" data-act="tempday2" data-date="${calls[0].date}">Find cover</button>`);
   if (approve.length) row("", `${plural(approve.length, "swap")} to approve`, "", "", `<div class="todo-sub">${swapRows(approve, (o) => `<button class="btn sm" data-act="approve" data-id="${o.id}">Approve</button><button class="linkbtn" data-act="decline" data-id="${o.id}">Decline</button>`)}</div>`);
@@ -1146,6 +1261,25 @@ const actions = {
       <table><tr><th>Day</th><th>Time</th><th>Team</th><th>Where</th></tr>${rows || `<tr><td colspan="4">No shifts booked this month yet.</td></tr>`}</table><script>print()<\/script>`);
     wnd.document.close();
   },
+  clockin: async (d) => {
+    if (d.unsched && !confirm("You're not on the schedule right now. Clock in anyway? HR will see it as unscheduled.")) return;
+    toast("Clocking in…"); const loc = await getLoc();
+    act(() => B.clockIn(loc), (e) => { const st = punchStatus(e); return `Clocked in at ${tclock(e.clockIn)}.${e.schedStart ? " " + st.label.replace(" · working", "") + "." : ""} Have a good shift!`; });
+  },
+  clockout: async () => {
+    if (!confirm("Clock out now?")) return;
+    toast("Clocking out…"); const loc = await getLoc();
+    act(() => B.clockOut(loc), (e) => `Clocked out at ${tclock(e.clockOut)}. You worked ${hm(hoursOf(e))}. Thank you!`);
+  },
+  timeday: (d) => { S.timeDay = addDays(S.timeDay || TODAY, +d.d); S.fixTime = null; const dd = parse(S.timeDay); S.y = dd.getFullYear(); S.m = dd.getMonth(); refresh(); },
+  fixtime: (d) => { S.fixTime = S.fixTime === +d.id ? null : +d.id; render(); },
+  timecsv: () => {
+    const ws = weekStart(S.timeDay || TODAY), we = addDays(ws, 6), list = (S.timeEntries || []).filter((x) => { const d = x.shiftDate || x.clockIn.slice(0, 10); return d >= ws && d <= we; });
+    const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const lines = [["Employee", "Date", "Scheduled", "Clock in", "Clock out", "Hours", "Status", "HR note"].join(",")].concat(list.sort((a, b) => (a.clockIn < b.clockIn ? -1 : 1)).map((x) => {
+      const e = empById(x.employeeId); return [q(e ? e.name : ""), x.shiftDate || x.clockIn.slice(0, 10), q(x.schedStart ? `${tclock(x.schedStart)}–${tclock(x.schedEnd)}` : "unscheduled"), q(tclock(x.clockIn)), q(x.clockOut ? tclock(x.clockOut) : ""), hoursOf(x).toFixed(2), q(punchStatus(x).label), q(x.note)].join(","); }));
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" })); a.download = `magnolia-hours-${ws}.csv`; a.click();
+  },
   allblocks: () => { S.allBlocks = !S.allBlocks; render(); },
   day: (d) => { S.sel = d.date; S.open = ""; if (S.preview && d.date.slice(0, 7) !== S.preview.mk) S.preview = null; render(); const dp = $("day"); if (dp) { dp.classList.remove("enter"); void dp.offsetWidth; dp.classList.add("enter"); } if (matchMedia("(max-width: 880px)").matches) $("day").scrollIntoView({ behavior: "smooth", block: "start" }); },
   openday: (d) => goDay(d.date),
@@ -1327,6 +1461,10 @@ document.addEventListener("submit", (ev) => {
     const old = emp.id && empById(emp.id), m = activeSignupMonth(), merit = !!fd.get("merit");
     const meritChanged = old && merit !== (old.priorityMonth === m);
     act(async () => { await B.hrSaveEmployee({ ...emp, priorityMonth: old ? old.priorityMonth : null }); if (meritChanged) await B.hrSetPriority(emp.id, merit ? m : ""); S.editEmp = null; }, emp.id ? "Employee saved." : "Employee added.");
+  }
+  if (kind === "fixtime") {
+    const inAt = new Date(fd.get("in")).toISOString(), out = fd.get("out") ? new Date(fd.get("out")).toISOString() : null;
+    act(async () => { await B.hrFixTime(+fd.get("id"), inAt, out, String(fd.get("note")).trim()); S.fixTime = null; }, "Time fixed. The reason is saved with it.");
   }
   if (kind === "prefs") {
     const prefs = { days: fd.getAll("day").map(Number), blocks: fd.getAll("blk").map(Number), maxPerDay: +fd.get("max") || 8 };

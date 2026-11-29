@@ -1205,3 +1205,85 @@ do $$ begin
     grant execute on function public.signup_nudge_claim(date), public.signup_nudges(date) to service_role;
   end if;
 end $$;
+
+-- =====================================================================================
+-- Time clock (safe to re-run). Times come from the server clock, never the phone.
+-- A DSP can clock in from 15 minutes before a scheduled shift; HR sees late, no-show and missing clock-outs.
+create table if not exists public.time_entries (
+  id          bigint generated always as identity primary key,
+  employee_id uuid not null references public.employees(id) on delete cascade,
+  shift_date  date,                       -- the scheduled shift this belongs to (null = unscheduled)
+  block       smallint,
+  sched_start timestamptz,
+  sched_end   timestamptz,
+  clock_in    timestamptz not null default now(),
+  clock_out   timestamptz,
+  in_lat double precision, in_lng double precision, in_acc double precision,
+  out_lat double precision, out_lng double precision, out_acc double precision,
+  note        text check (char_length(note) <= 300),
+  edited_by   uuid references auth.users on delete set null,
+  edited_at   timestamptz
+);
+create index if not exists time_entries_emp_idx on public.time_entries (employee_id, clock_in desc);
+create index if not exists time_entries_day_idx on public.time_entries (shift_date);
+create unique index if not exists time_entries_one_open on public.time_entries (employee_id) where clock_out is null;
+alter table public.time_entries enable row level security;
+drop policy if exists "read time entries" on public.time_entries;
+create policy "read time entries" on public.time_entries for select to authenticated
+  using (public.is_admin() or employee_id = public.my_employee_id());
+-- no direct writes: everything goes through the functions below
+
+-- start time of a block on a date, in Magnolia's time zone
+create or replace function public.block_start(p_date date, p_block int) returns timestamptz
+language sql immutable as $$ select (p_date::timestamp + make_interval(hours => p_block * 4)) at time zone 'America/Chicago' $$;
+
+create or replace function public.clock_in(p_lat double precision default null, p_lng double precision default null, p_acc double precision default null)
+returns public.time_entries language plpgsql security definer set search_path = public as $$
+declare me uuid := public.my_employee_id(); s record; first_b int; last_b int; r public.time_entries;
+begin
+  if me is null then raise exception 'Sign in first' using errcode = '42501'; end if;
+  if exists (select 1 from public.time_entries where employee_id = me and clock_out is null) then
+    raise exception 'You are already clocked in' using errcode = 'P0001'; end if;
+  -- my shift happening now (or starting within 15 minutes)
+  select * into s from public.dsp_signups x
+   where x.employee_id = me and now() between public.block_start(x.shift_date, x.block) - interval '15 minutes'
+                                          and public.block_start(x.shift_date, x.block) + interval '4 hours'
+   order by x.shift_date, x.block limit 1;
+  if found then
+    first_b := s.block; last_b := s.block;
+    while exists (select 1 from public.dsp_signups where employee_id = me and shift_date = s.shift_date and block = first_b - 1)
+      and not exists (select 1 from public.time_entries where employee_id = me and shift_date = s.shift_date and block = first_b - 1) loop
+      first_b := first_b - 1; end loop;
+    while exists (select 1 from public.dsp_signups where employee_id = me and shift_date = s.shift_date and block = last_b + 1) loop
+      last_b := last_b + 1; end loop;
+    insert into public.time_entries (employee_id, shift_date, block, sched_start, sched_end, in_lat, in_lng, in_acc)
+    values (me, s.shift_date, first_b, public.block_start(s.shift_date, first_b), public.block_start(s.shift_date, last_b) + interval '4 hours', p_lat, p_lng, p_acc)
+    returning * into r;
+  else
+    insert into public.time_entries (employee_id, in_lat, in_lng, in_acc) values (me, p_lat, p_lng, p_acc) returning * into r;
+  end if;
+  return r;
+end $$;
+
+create or replace function public.clock_out(p_lat double precision default null, p_lng double precision default null, p_acc double precision default null)
+returns public.time_entries language plpgsql security definer set search_path = public as $$
+declare r public.time_entries;
+begin
+  update public.time_entries set clock_out = now(), out_lat = p_lat, out_lng = p_lng, out_acc = p_acc
+   where employee_id = public.my_employee_id() and clock_out is null returning * into r;
+  if not found then raise exception 'You are not clocked in' using errcode = 'P0001'; end if;
+  return r;
+end $$;
+
+-- HR fixes a forgotten or wrong punch; the note and who changed it are kept
+create or replace function public.hr_fix_time(p_id bigint, p_in timestamptz, p_out timestamptz, p_note text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'HR only' using errcode = '42501'; end if;
+  if p_out is not null and p_out <= p_in then raise exception 'Clock-out must be after clock-in' using errcode = 'P0001'; end if;
+  update public.time_entries set clock_in = p_in, clock_out = p_out, note = nullif(trim(p_note), ''), edited_by = auth.uid(), edited_at = now() where id = p_id;
+end $$;
+
+grant execute on function public.clock_in(double precision, double precision, double precision),
+  public.clock_out(double precision, double precision, double precision),
+  public.hr_fix_time(bigint, timestamptz, timestamptz, text), public.block_start(date, int) to authenticated;

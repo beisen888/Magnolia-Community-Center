@@ -31,7 +31,7 @@ function search(q) {
 
 function goBtn(f) {
   if (!f.go) return "";
-  const label = { home: "My week", schedule: "Schedule", teams: "Team", quiz: "the team quiz", profile: "My profile", hr: "HR" }[f.go[0]] || "Open";
+  const label = { home: "My week", clock: "Clock in", schedule: "Schedule", teams: "Team", quiz: "the team quiz", profile: "My profile", hr: "HR" }[f.go[0]] || "Open";
   const sub = f.go[1] ? { temps: "Temps needed", coverage: "Coverage", people: "Employees", residents: "Residents & clusters", teams: "Teams & staffing" }[f.go[1]] : "";
   return `<button class="mh-go" data-go="${esc(f.go.join(","))}">Open ${esc(sub || label)} →</button>`;
 }

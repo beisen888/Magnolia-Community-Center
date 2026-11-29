@@ -4,7 +4,7 @@
  * Answers use **bold** for button names. Keep them short: 1–3 sentences or a few steps. */
 window.MAGNOLIA_HELP = {
   starters: {
-    dsp: ["sign-up", "fill-week", "window", "cant-make"],
+    dsp: ["sign-up", "clock-in", "fill-week", "cant-make"],
     hr: ["temps", "publish", "merit", "approve-swap"],
   },
   faqs: [
@@ -126,6 +126,24 @@ window.MAGNOLIA_HELP = {
     { id: "hr-nudges", role: "hr", go: ["hr", "people"], q: "How are DSPs reminded to sign up?",
       keys: "remind dsps sign up nudge alert notify staff haven't booked under hours chase follow up",
       a: "Automatically. The day before each group's sign-up opens, those DSPs get a phone alert (and email if they turned it on). 3 days before sign-up closes, anyone under their hours gets a reminder. To follow up by hand, use **HR** → **Employees** → **Under hours**." },
+    { id: "clock-in", role: "all", go: ["clock"], q: "How do I clock in and out?",
+      keys: "clock in out punch time card timesheet start shift arrive leave clocking",
+      a: "Open the **Clock in** tab and tap the big **Clock in** button when you arrive (you can from 15 minutes before your shift). When you leave, tap **Clock out**. Your time is stamped by Magnolia's system, not your phone." },
+    { id: "clock-late", role: "all", go: ["clock"], q: "What counts as late?",
+      keys: "late on time grace minutes tardy early how late clock",
+      a: "Clocking in up to **5 minutes** after your shift starts is on time. After that it shows as late, with the minutes. If you haven't clocked in 15 minutes after the start, HR sees a no-show, so call your Lead DSP if you're running late." },
+    { id: "clock-forgot", role: "all", go: ["clock"], q: "I forgot to clock in or out. What do I do?",
+      keys: "forgot missed clock out in fix wrong time mistake correct punch",
+      a: "Tell your Lead DSP or HR. They can fix the time, and the reason is saved with it. The **Clock in** tab shows \"Fixed by HR\" next to that day." },
+    { id: "hr-time", role: "hr", go: ["hr", "time"], q: "How do I see who's late or didn't show?",
+      keys: "late no show attendance time clock who clocked in missing clock out tardy",
+      a: "Open **HR** → **Time clock**. It lists every scheduled person for the day with their clock-in, clock-out, hours and status (On time, Late, Not in yet, No-show, No clock-out). Problems also appear on the **Today** list. Use ‹ › to change the day." },
+    { id: "hr-fix-time", role: "hr", go: ["hr", "time"], q: "How do I fix someone's clock-in?",
+      keys: "fix edit correct change clock in out time punch forgot",
+      a: "On **HR** → **Time clock**, tap **Fix** next to the person, change the times, add a reason and tap **Save**. The reason is kept on record." },
+    { id: "hr-payroll", role: "hr", go: ["hr", "time"], q: "How do I get hours for payroll?",
+      keys: "payroll hours export csv timesheet download pay worked",
+      a: "On **HR** → **Time clock**, tap **Download hours for payroll**. You get a spreadsheet (CSV) of that week's clock-ins, clock-outs, hours and status." },
     { id: "merit", role: "hr", go: ["hr", "people"], q: "How do I give a merit award winner priority?",
       keys: "merit award winner priority first pick scheduling reward",
       a: "On **HR** → **Employees**, tap **Edit** next to their name, tick **Merit award: priority sign-up** and **Save**. They pick next month's shifts first, a week before Lead DSPs. New DSPs get this automatically in their first month." },

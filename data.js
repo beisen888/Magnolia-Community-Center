@@ -15,6 +15,7 @@
  *   timeOff:   [{ id, employeeId, day, note }]            days a DSP can't work
  *   offers:    [{ id, signupId, fromId, toId, status }]   shift swaps: open → claimed → approved by HR / Lead DSP
  *   callouts:  [{ id, employeeId, date, block, teamId, homeId, clusterNo, reason, filledBy, createdAt }]  (HR sees all, DSPs their own)
+ *   timeEntries: [{ id, employeeId, shiftDate, block, schedStart, schedEnd, clockIn, clockOut, inLoc, outLoc, note, editedAt }]  time clock
  *   settings:  { announcement, lockedWeeks[], vapidPublic }
  */
 const SUPABASE_CDN = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
@@ -80,6 +81,9 @@ function slotNeed(team, ds, block, homeId, clusterNo, ctx) {
   }
   return homeId == null && clusterNo == null ? base : -1;
 }
+const toEntry = (x) => ({ id: x.id, employeeId: x.employee_id, shiftDate: x.shift_date, block: x.block, schedStart: x.sched_start, schedEnd: x.sched_end,
+  clockIn: x.clock_in, clockOut: x.clock_out, inLoc: x.in_lat != null ? { lat: x.in_lat, lng: x.in_lng, acc: x.in_acc } : null,
+  outLoc: x.out_lat != null ? { lat: x.out_lat, lng: x.out_lng, acc: x.out_acc } : null, note: x.note || "", editedAt: x.edited_at });
 const shiftStart = (ds, block) => { const [y, m, d] = ds.split("-").map(Number); return new Date(y, m - 1, d, block * 4); };
 
 /* deal residents into clusters of at most 8 (people who need their own DSP spread out first) */
@@ -287,6 +291,29 @@ function previewBackend(cfg) {
   const done = () => { write(); notify(); };
   const ctx = () => ({ homes: st.homes, residents: st.residents, clusters: st.clusters });
   const meEmp = () => st.employees.find((e) => e.userId === "preview-me");
+  function seedClock() {
+    const now = new Date(), today = isoDate(now);
+    if (st.clockSeeded === today) return;
+    st.timeEntries = (st.timeEntries || []).filter((x) => (x.shiftDate || "") >= isoDate(addDaysD(now, -14)));
+    const byEmp = {};
+    for (const x of st.signups.filter((y) => y.date === today && y.employeeId !== (meEmp() || {}).id)) (byEmp[x.employeeId] ||= []).push(x.block);
+    let k = 0;
+    for (const [emp, blocks] of Object.entries(byEmp)) {
+      blocks.sort((a, b) => a - b);
+      for (let i = 0; i < blocks.length; i++) {
+        let a = blocks[i]; while (blocks[i + 1] === blocks[i] + 1) i++;
+        const st0 = shiftStart(today, a), end = new Date(+shiftStart(today, blocks[i]) + 4 * 3600000);
+        if (st0 > now || st.timeEntries.some((x) => x.employeeId === emp && x.shiftDate === today && x.block === a)) continue;
+        const r = (k++ * 37) % 100;
+        if (r < 4) continue;                                               // no-show
+        const late = r < 14 ? 6 + (r % 12) : -((r % 9) + 1);              // ~10% late, the rest a few minutes early
+        const out = end <= now && r % 23 !== 0 ? new Date(+end + ((r % 7) - 2) * 60000).toISOString() : null;
+        st.timeEntries.push({ id: st.nextId++, employeeId: emp, shiftDate: today, block: a, schedStart: st0.toISOString(), schedEnd: end.toISOString(),
+          clockIn: new Date(+st0 + late * 60000).toISOString(), clockOut: out, inLoc: null, outLoc: null, note: "", editedAt: null });
+      }
+    }
+    st.clockSeeded = today; write();
+  }
   const teamOf = (id) => st.teams.find((t) => t.id === id);
   const needOf = (sl) => slotNeed(teamOf(sl.teamId), sl.date, sl.block, sl.homeId ?? null, sl.clusterNo ?? null, ctx());
   const tempsIn = (sl) => (st.temps || []).filter((x) => sameSlot(x, sl)).reduce((a, x) => a + x.count, 0);
@@ -315,13 +342,39 @@ function previewBackend(cfg) {
     me() { const e = meEmp(); return { userId: "preview-me", email: e ? e.email : "", isAdmin: true, reminders: st.reminders !== false }; },
     async load(from, to) {
       st.settings.lockedWeeks ||= [];
+      seedClock();
       let changed = false;
       for (const m of monthsBetween(from, to)) if (st.residents.some((r) => r.active !== false) && !st.clusters.some((c) => c.month === m)) { ensure(m); changed = true; }
       if (changed) write();
       return { teams: st.teams, homes: st.homes, employees: st.employees, settings: st.settings, residents: st.residents,
         clusters: st.clusters.filter((c) => c.month >= from.slice(0, 7) && c.month <= to.slice(0, 7)),
         timeOff: (st.timeOff ||= []), offers: (st.offers ||= []).filter((o) => st.signups.some((x) => x.id === o.signupId)), callouts: (st.callouts ||= []),
-        waitlist: st.waitlist, temps: (st.temps ||= []).filter((x) => x.date >= from && x.date <= to), signups: st.signups.filter((s) => s.date >= from && s.date <= to) };
+        waitlist: st.waitlist, temps: (st.temps ||= []).filter((x) => x.date >= from && x.date <= to), signups: st.signups.filter((s) => s.date >= from && s.date <= to),
+        timeEntries: (st.timeEntries ||= []).filter((x) => { const d = x.shiftDate || x.clockIn.slice(0, 10); return d >= from && d <= to; }) };
+    },
+    async clockIn(loc) {
+      const me = meEmp(), now = new Date();
+      if ((st.timeEntries ||= []).some((x) => x.employeeId === me.id && !x.clockOut)) throw friendlyError("You're already clocked in.");
+      const mine = st.signups.filter((x) => x.employeeId === me.id);
+      const s = mine.filter((x) => { const a = shiftStart(x.date, x.block); return now >= new Date(a - 15 * 60000) && now < new Date(+a + 4 * 3600000); }).sort((a, b) => a.block - b.block)[0];
+      const e = { id: st.nextId++, employeeId: me.id, shiftDate: null, block: null, schedStart: null, schedEnd: null, clockIn: now.toISOString(), clockOut: null, inLoc: loc || null, outLoc: null, note: "", editedAt: null };
+      if (s) {
+        let a = s.block, b = s.block; const has = (blk) => mine.some((x) => x.date === s.date && x.block === blk);
+        while (has(a - 1) && !st.timeEntries.some((x) => x.employeeId === me.id && x.shiftDate === s.date && x.block === a - 1)) a--;
+        while (has(b + 1)) b++;
+        Object.assign(e, { shiftDate: s.date, block: a, schedStart: shiftStart(s.date, a).toISOString(), schedEnd: new Date(+shiftStart(s.date, b) + 4 * 3600000).toISOString() });
+      }
+      st.timeEntries.push(e); done(); return e;
+    },
+    async clockOut(loc) {
+      const me = meEmp(), e = (st.timeEntries ||= []).find((x) => x.employeeId === me.id && !x.clockOut);
+      if (!e) throw friendlyError("You're not clocked in.");
+      e.clockOut = new Date().toISOString(); e.outLoc = loc || null; done(); return e;
+    },
+    async hrFixTime(id, inAt, outAt, note) {
+      const e = (st.timeEntries ||= []).find((x) => x.id === id); if (!e) return;
+      if (outAt && new Date(outAt) <= new Date(inAt)) throw friendlyError("Clock-out must be after clock-in.");
+      Object.assign(e, { clockIn: inAt, clockOut: outAt || null, note: note || "", editedAt: new Date().toISOString() }); done();
     },
     async take(slot, employeeId) {
       const sl = { homeId: null, clusterNo: null, ...slot, employeeId: employeeId || meEmp().id };
@@ -482,6 +535,11 @@ async function supabaseBackend(cfg) {
     for (const table of ["dsp_signups", "dsp_waitlist", "temp_cover", "shift_offers", "time_off", "callouts", "employees", "teams", "settings", "residents", "resident_clusters"]) channel.on("postgres_changes", { event: "*", schema: "public", table }, ping);
     channel.subscribe();
   }
+  // the time clock needs supabase/dsp.sql's time clock section; until then say so plainly
+  const clockRpc = async (fn, loc) => {
+    try { return await rpc(fn, { p_lat: loc ? loc.lat : null, p_lng: loc ? loc.lng : null, p_acc: loc ? loc.acc : null }); }
+    catch (e) { if (/could not find|does not exist|PGRST202/i.test((e && e.message) || "")) throw friendlyError("The time clock isn't switched on yet. HR needs to run the latest database update."); throw e; }
+  };
   const rpc = async (fn, args) => { const { data, error } = await sb.rpc(fn, args); if (error) throw fail(error); return data; };
   const run = async (q) => { const { data, error } = await q; if (error) throw fail(error); ping(); return data; };
 
@@ -524,6 +582,8 @@ async function supabaseBackend(cfg) {
       ]);
       const err = t.error || h.error || e.error || s.error || r.error || c.error || w.error || tc.error || tf.error || ofr.error || co.error;
       if (err) throw fail(err);
+      // time clock (empty until supabase/dsp.sql's time clock section has been run)
+      const te = await all(() => sb.from("time_entries").select("*", { count: "exact" }).or(`and(shift_date.gte.${from},shift_date.lte.${to}),and(shift_date.is.null,clock_in.gte.${from})`).order("clock_in"));
       let clusters = c.data;
       // new month and nobody has opened it yet: deal this month's clusters now
       const missing = monthsBetween(from, to).filter((m) => !clusters.some((x) => x.month === m));
@@ -540,6 +600,7 @@ async function supabaseBackend(cfg) {
         offers: ofr.data.map((x) => ({ id: x.id, signupId: x.signup_id, fromId: x.from_employee, toId: x.to_employee, status: x.status })),
         callouts: co.data.map((x) => ({ id: x.id, employeeId: x.employee_id, date: x.shift_date, block: x.block, teamId: x.team_id, homeId: x.home_id, clusterNo: x.cluster_no, reason: x.reason, filledBy: x.filled_by, createdAt: x.created_at })),
         temps: tc.data.map((x) => ({ date: x.shift_date, block: x.block, teamId: x.team_id, homeId: x.home_id ?? null, clusterNo: x.cluster_no ?? null, count: x.count })),
+        timeEntries: te.error ? [] : te.data.map(toEntry),
         settings: { announcement: (set.data && set.data.announcement) || "", lockedWeeks: (set.data && set.data.locked_weeks) || [], vapidPublic: (set.data && set.data.vapid_public) || "" },
       };
     },
@@ -581,6 +642,9 @@ async function supabaseBackend(cfg) {
       if ("name" in patch) await sb.from("profiles").update({ name: patch.name }).eq("id", me.userId);
     },
     async setReminders(on) { await run(sb.from("profiles").update({ reminders: on }).eq("id", me.userId)); me = { ...me, reminders: on }; },
+    async clockIn(loc) { const r = await clockRpc("clock_in", loc); ping(); return toEntry(r); },
+    async clockOut(loc) { const r = await clockRpc("clock_out", loc); ping(); return toEntry(r); },
+    async hrFixTime(id, inAt, outAt, note) { await rpc("hr_fix_time", { p_id: id, p_in: inAt, p_out: outAt || null, p_note: note || "" }); ping(); },
     async hrSetPriority(id, month) {
       try { await rpc("hr_set_priority", { p_id: id, p_month: month || "" }); }
       catch (e) { throw friendlyError("Merit priority needs the latest database update (run supabase/dsp.sql in Supabase)."); }
