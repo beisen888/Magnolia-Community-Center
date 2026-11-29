@@ -385,14 +385,12 @@ function viewHome() {
   if (needName) h += `<div class="card" style="margin-bottom:18px"><form class="form" data-form="myname"><label class="wide">Your name (shown to HR and your team)<input name="name" maxlength="60" required placeholder="First and last name"></label><button class="btn lg">Save</button></form></div>`;
   if (!emp.teams.length) h += `<div class="card" style="margin-bottom:18px;border-color:var(--accent)"><div class="sec-title"><h2>First, find your team</h2></div><p class="muted" style="margin:0 0 12px">You'll only see and take shifts on your team(s). Take the 2-minute quiz, or pick teams yourself.</p><button class="btn lg" data-act="tab" data-tab="quiz">Take the quiz</button> <button class="btn ghost lg" data-act="tab" data-tab="teams">See the teams</button></div>`;
 
-  if (!seenTips() && emp.teams.length) h += `<section class="card tips"><div class="sec-title"><h3>Welcome to the new schedule</h3><button class="btn sm" data-act="tipsdone">Got it</button></div>
-    <ol><li><b>Pick shifts on the Schedule tab.</b> Tap a day, then tap 4 hrs or 8 hrs.</li><li><b>Shift full?</b> Join the waitlist. If someone drops, you're added automatically.</li><li><b>Turn on phone alerts</b> (tap your name, top right) for a heads-up 24 hours and 1 hour before.</li></ol></section>`;
+  if (!seenTips() && emp.teams.length) h += `<section class="card tips"><div class="sec-title"><h3>How it works</h3><button class="btn sm" data-act="tipsdone">Got it</button></div>
+    <ol><li><b>Schedule</b> → tap a day → <b>4 hrs</b> or <b>8 hrs</b>.</li><li>Shift full? <b>Join waitlist</b>.</li><li>Need help? Tap the chat button.</li></ol></section>`;
   h += `<div class="grid2"><div class="stack">`;
   h += `<section class="card week"><div class="sec-title"><h3>Week of ${fmt(ws, { month: "short", day: "numeric" })} – ${fmt(we, { month: "short", day: "numeric" })}</h3>
     <div class="weeknav"><button data-act="week" data-d="-7" aria-label="Previous week">‹</button><button class="linkbtn" data-act="week" data-d="0">This week</button><button data-act="week" data-d="7" aria-label="Next week">›</button></div></div>
     <div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap"><div class="bignum">${hrsTxt(hours)}<small> / ${target} hrs</small></div>${status}<span class="muted" style="font-size:14px;margin-left:auto">${plural(mine.length, "shift")}${isLocked(ws) ? " · final schedule" : ""}</span>${emp.teams.length ? `<button class="btn" data-act="tab" data-tab="schedule">${hours >= target ? "Add hours" : "Pick shifts"}</button>` : ""}</div>
-    <div class="progress" role="img" aria-label="${hrsTxt(hours)} of ${target} hours scheduled">${Object.entries(perTeam).map(([tid, n]) => { const t = teamById(+tid); return `<span class="${teamClass(t)} tbg" style="width:${(n / scale) * 100}%" title="${esc(t ? t.shortName : "")}: ${hrsTxt(n)}h"></span>`; }).join("")}<i class="target" style="left:calc(${(target / scale) * 100}% - 1px)"></i></div>
-    <div class="progress-key">${Object.entries(perTeam).map(([tid, n]) => { const t = teamById(+tid); return `<span class="${teamClass(t)}"><i></i>${esc(t ? t.shortName : "")} ${hrsTxt(n)}h</span>`; }).join("") || "<span>No shifts this week yet</span>"}</div>
     <div class="days7">${[0, 1, 2, 3, 4, 5, 6].map((i) => { const d = addDays(ws, i), ss = mine.filter((s) => s.date === d);
       return `<button class="d7${d === TODAY ? " today" : ""}" data-act="openday" data-date="${d}"><span class="dn">${fmt(d, { weekday: "short" })} ${parse(d).getDate()}</span>${ss.length ? ss.map((s) => { const t = teamById(s.teamId), p = placeOf(s); return `<span class="bar ${teamClass(t)}" title="${esc(t ? t.shortName : "")}${p ? " · " + esc(p) : ""}">${hShort(BLOCKS[s.block].start)}<span class="endt">–${hShort(BLOCKS[s.block].end)}</span>${p ? `<em>${esc(p.replace(/^Home\s*/i, "H").replace(/^Cluster\s*/i, "C"))}</em>` : ""}</span>`; }).join("") : `<span class="off">Off</span>`}</button>`; }).join("")}</div></section>`;
   h += `</div><div class="stack">`;
@@ -485,11 +483,11 @@ function swapsCard(emp) {
   if (approve.length) h += `<p class="swh"><b>Waiting for your OK</b> <span class="badge warn">${approve.length}</span></p>` + swapRows(approve, (o) => `<button class="btn sm" data-act="approve" data-id="${o.id}">Approve</button><button class="linkbtn" data-act="decline" data-id="${o.id}">Decline</button>`);
   if (grabs.length) h += `<p class="swh"><b>Up for grabs on your teams</b></p>` + swapRows(grabs.slice(0, 4), (o) => `<button class="btn sm" data-act="claim" data-id="${o.id}">I'll take it</button>`);
   if (pending.length) h += `<p class="swh"><b>You asked for</b></p>` + swapRows(pending, () => `<span class="badge">Waiting for approval</span>`);
-  return h + `<p class="muted note">A swap is final once HR or the team's Lead DSP approves it.</p></section>`;
+  return h + `</section>`;
 }
 function timeOffBlock(emp) {
   const mine = (S.timeOff || []).filter((x) => x.employeeId === emp.id && x.day >= TODAY).sort((a, b) => (a.day < b.day ? -1 : 1));
-  return `<div class="timeoff"><b>Days I can't work</b><span class="muted" style="font-size:13px">HR sees these and you won't be offered shifts on them</span>
+  return `<div class="timeoff"><b>Days I can't work</b>
     <form data-form="timeoff"><input type="date" name="day" min="${TODAY}" required aria-label="Day"><input name="note" maxlength="120" placeholder="Note (optional)" aria-label="Note"><button class="btn sm">Add</button></form>
     ${mine.length ? `<div class="places">${mine.map((x) => `<span>${short(x.day)}${x.note ? " · " + esc(x.note) : ""} <button class="x" data-act="deltimeoff" data-id="${x.id}" aria-label="Remove ${short(x.day)}">×</button></span>`).join("")}</div>` : ""}</div>`;
 }
@@ -504,20 +502,20 @@ function myTeamCard(emp, ws, we) {
   const home = emp.teams.map((id) => teamById(id)).find((t) => t && t.staffing === "home");
   const fav = home && usualHome(emp, home.id), favH = fav && homeById(fav);
   return `<section class="card"><span class="eyebrow">My team</span><div class="roster mt" style="margin-top:8px">${leads}${favH ? `<div class="rosterrow"><span class="eyebrow">My house</span><span>${esc(favH.name)} <span class="muted">· usually</span></span></div>` : ""}</div>
-    <div style="margin-top:10px;font-size:14px"><b>Working with you this week</b><div class="mates">${top.length ? top.map(([id, n]) => { const e = empById(id); return `<span class="av"><i style="background:var(--accent);color:var(--accent-ink)">${esc(initials(e && e.name))}</i>${esc(e ? e.name.split(" ")[0] : "?")}${leadOf(e) ? ' <b class="lead">Lead</b>' : ""} <span class="muted">· ${n}</span></span>`; }).join("") : '<span class="muted">Pick shifts to see who you\'ll work with.</span>'}</div></div></section>`;
+    <div style="margin-top:10px;font-size:14px"><b>On shift with you this week</b><div class="mates">${top.length ? top.map(([id, n]) => { const e = empById(id); return `<span class="av"><i style="background:var(--accent);color:var(--accent-ink)">${esc(initials(e && e.name))}</i>${esc(e ? e.name.split(" ")[0] : "?")}${leadOf(e) ? ' <b class="lead">Lead</b>' : ""}</span>`; }).join("") : '<span class="muted">Pick shifts to see who you\'ll work with.</span>'}</div></div></section>`;
 }
 function rotationHtml(team, s) {
   if (team.staffing === "home") { const h = homeById(s.homeId); const rs = S.residents.filter((r) => r.active !== false && r.homeId === s.homeId); return `<p class="muted note">Stay with ${esc(h ? h.name : "your house")}${rs.length ? ": " + rs.map((r) => esc(r.firstName)).join(", ") : ""}.</p>`; }
   if (team.staffing === "cluster") { const g = groupOf(s.date, s.clusterNo); return g ? `<div style="margin-top:10px"><b style="font-size:13.5px">Your cluster: ${plural(g.members.length, "resident")}</b>${groupHtml(g, true)}</div>` : ""; }
   const r = rotation(team, s.block, s.date);
-  if (!r) return `<p class="muted note">Overnight residential coverage.</p>`;
-  return `<div class="rot">${r.map((x) => `<div><b>${hShort(x.hour)}–${hShort(x.hour + 1)}${x.cluster ? " · Cluster " + x.cluster : ""}</b>${esc(x.activity)}${x.size ? `<br><span class="muted" style="font-size:11.5px">${x.size} residents</span>` : ""}</div>`).join("")}</div>`;
+  if (!r) return `<p class="muted note">Overnight at the house.</p>`;
+  return `<div class="rot">${r.map((x) => `<div><b>${hShort(x.hour)}–${hShort(x.hour + 1)}${x.cluster ? " · Cluster " + x.cluster : ""}</b>${esc(x.activity)}</div>`).join("")}</div>`;
 }
 /* my hour-by-hour cluster rotation for one on-campus shift, as a short list */
 function rotList(team, s) {
   const r = rotation(team, s.block, s.date);
   if (!r || !r.some((x) => x.cluster)) return "";
-  return `<div class="myrot"><b>Your rotation</b><ol>${r.map((x) => `<li><span class="tm">${hShort(x.hour)}–${hShort(x.hour + 1)}</span><b>Cluster ${x.cluster}</b><span class="muted">${esc(x.activity)}${x.size ? ` · ${x.size} residents` : ""}</span></li>`).join("")}</ol></div>`;
+  return `<div class="myrot"><b>Your rotation</b><ol>${r.map((x) => `<li><span class="tm">${hShort(x.hour)}–${hShort(x.hour + 1)}</span><b>Cluster ${x.cluster}</b><span class="muted">${esc(x.activity)}</span></li>`).join("")}</ol></div>`;
 }
 function nextShift(emp) {
   const nowH = NOW.getHours();
@@ -528,7 +526,7 @@ function nextShift(emp) {
   const days = Math.round((parse(s.date) - parse(TODAY)) / 864e5);
   const when = days === 0 ? (b.start <= nowH ? "Happening now" : "Today") : days === 1 ? "Tomorrow" : `In ${days} days`;
   const place = placeOf(s);
-  return `<section class="card next ${teamClass(t)}"><span class="eyebrow">Next shift · ${when}</span><div class="countdown" data-at="${startsAt(s).getTime()}"></div>
+  return `<section class="card next ${teamClass(t)}"><span class="eyebrow">Next shift · ${when}</span>
     <div class="when">${short(s.date)} · ${timeRange(s, pair)}</div>
     <div class="muted" style="font-size:14px">${esc(t ? t.name : "")}${place ? ` · <b style="color:var(--ink)">${esc(place)}</b>` : ""}${pair ? " · 8-hour day" : ""}${extraMin(s) ? " · runs ~30 min longer" : ""}</div>
     ${t ? rotationHtml(t, s) : ""}
@@ -544,10 +542,10 @@ function cycleCard(emp) {
   const m = activeSignupMonth(), w = signupWindow(m), lv = rankOf(emp, m + "-01"), opens = rankOpens(w, lv);
   const why = lv !== "Priority" ? "" : emp.priorityMonth === m ? " You won a merit award, so you pick first." : " It's your first month, so you pick first.";
   const msg = TODAY < opens ? `<b>${monthWord(m + "-01")} sign-up opens for you on ${long(opens)}.</b>${why || " New DSPs and merit award winners pick first, then Lead DSPs, DSP IIs and DSP Is."}`
-    : TODAY <= w.close ? `<b>${monthWord(m + "-01")} sign-up is open for you until ${long(w.close)}.</b>${why} After that, HR fills any gaps.`
+    : TODAY <= w.close ? `<b>${monthWord(m + "-01")} sign-up is open for you until ${long(w.close)}.</b>${why}`
     : `<b>${monthWord(m + "-01")} sign-up has closed.</b>`;
   return `<section class="card"><span class="eyebrow">Sign-up calendar · ${monthName(m)}</span><p style="margin:6px 0 10px;font-size:15px">${msg}</p>${windowTimeline(m, lv)}
-    <p class="muted note">Can't cancel within 3 days of a shift. Earlier than that, your cancel is confirmed once another DSP takes the shift.</p></section>`;
+    <p class="muted note">Can't cancel within 3 days of a shift.</p></section>`;
 }
 function alertsBlock() {
   const P = S.push;
@@ -564,7 +562,7 @@ function viewProfile() {
   if (!emp) return `<div class="empty">Loading…</div>`;
   const P = prefsOf(emp);
   return `<div class="sec-title"><h2>My profile</h2><button class="linkbtn" data-act="tab" data-tab="home">Back to My week</button></div>
-    <div class="grid2"><div class="stack"><section class="card"><span class="eyebrow">Shift preferences</span><p class="muted" style="margin:4px 0 12px;font-size:13.5px">${P ? `Now: <b style="color:var(--ink)">${esc(prefsText(P))}</b>. ` : ""}Fill my month only picks shifts that match these.</p>${prefsForm(emp)}</section>${profileCard(emp)}</div><div class="stack">${cycleCard(emp)}</div></div>`;
+    <div class="grid2"><div class="stack"><section class="card"><span class="eyebrow">Shift preferences</span><p class="muted" style="margin:4px 0 12px;font-size:13.5px">${P ? `Now: <b style="color:var(--ink)">${esc(prefsText(P))}</b>. ` : ""}Used by Fill my month.</p>${prefsForm(emp)}</section>${profileCard(emp)}</div><div class="stack">${cycleCard(emp)}</div></div>`;
 }
 function profileCard(emp) {
   return `<section class="card"><span class="eyebrow">Alerts and details</span>
@@ -607,7 +605,7 @@ function viewSchedule() {
   return `<div class="grid2"><div><div class="calhead"><button class="iconbtn" data-act="month" data-d="-1" aria-label="Previous month">‹</button><h2>${monthName(mk)}</h2><button class="iconbtn" data-act="month" data-d="1" aria-label="Next month">›</button>
 </div>${wk}
     <div class="dow">${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((x) => `<div>${x}</div>`).join("")}</div><div class="cal">${cal}</div>
-    <p class="muted" style="font-size:13px;margin-top:10px">Colored tags are your shifts (H = house, C = outing cluster). The bar under each day shows staffing (orange = short). ${emp ? esc(windowNote(emp, activeSignupMonth() + "-01") || `${monthWord(activeSignupMonth() + "-01")} sign-up is open for you until ${shortDay(signupWindow(activeSignupMonth()).close)}`) + "." : ""}</p></div>
+    <p class="muted" style="font-size:14px;margin-top:10px">Colored tags = your shifts. ${emp ? esc(windowNote(emp, activeSignupMonth() + "-01") || `${monthWord(activeSignupMonth() + "-01")} sign-up is open for you until ${shortDay(signupWindow(activeSignupMonth()).close)}`) + "." : ""}</p></div>
     <aside class="card day" id="day">${dayPanel(emp)}</aside></div>`;
 }
 /* buttons for one slot: take / drop / waitlist / why not */
@@ -645,7 +643,7 @@ function dayPanel(emp) {
   const hr = isAdmin() && S.hrTools;
   const teams = activeTeams().filter((t) => hr || !S.myTeamsOnly || !emp || emp.teams.includes(t.id));
   let h = `<div class="sec-title"><div><h2>${long(ds)}</h2><span class="muted" style="font-size:13px">${past ? "Past day · view only" : locked ? "Final schedule (published). Full shifts still take waitlists." : emp && !S.hrTools && windowNote(emp, ds) ? esc(windowNote(emp, ds)) + ". Waitlists stay open." : ""}</span></div>
-    <span class="checks">${emp && !hr ? `<label><input type="checkbox" data-act="myonly" ${S.myTeamsOnly ? "checked" : ""}> My teams only</label>` : ""}${isAdmin() ? `<label><input type="checkbox" data-act="hrtools" ${S.hrTools ? "checked" : ""}> HR tools</label>` : ""}</span></div>`;
+    <span class="checks">${emp && !hr && isAdmin() ? `<label><input type="checkbox" data-act="myonly" ${S.myTeamsOnly ? "checked" : ""}> My teams only</label>` : ""}${isAdmin() ? `<label><input type="checkbox" data-act="hrtools" ${S.hrTools ? "checked" : ""}> HR tools</label>` : ""}</span></div>`;
   if (!teams.length) return h + `<div class="empty">You're not on a team yet. <button class="linkbtn" data-act="tab" data-tab="quiz">Find your team</button></div>`;
   // DSPs see only blocks where they work or can still do something; "Show all" brings back the rest
   const focus = emp && !hr && S.myTeamsOnly && !S.allBlocks && !past;
@@ -670,7 +668,7 @@ function dayPanel(emp) {
       const key = `${ds}|${b}|${t.id}`, tot = totals(t, ds, b), mine = emp && inTeam(ds, b, t.id).find((s) => s.employeeId === emp.id);
       const openUnits = us.filter((u) => filled(u) < u.need).length, word = t.staffing === "home" ? "house" : "cluster";
       const open = S.open === key;
-      h += `<div class="slot big ${teamClass(t)}${mine ? " mine" : ""}${dim}"><span class="nm">${esc(t.shortName)}<small>${us.length ? `${plural(us.length, word)}${t.staffing === "cluster" ? " out" : ""} · ${openUnits} with room` : `No ${word}s out this block`}</small></span><span class="fill${tot.have >= tot.need ? " full" : ""}">${tot.have}/${tot.need}</span>
+      h += `<div class="slot big ${teamClass(t)}${mine ? " mine" : ""}${dim}"><span class="nm">${esc(t.shortName)}<small>${!us.length ? `No ${word}s out` : openUnits ? `${plural(openUnits, word)} open` : `All ${word}s full`}</small></span>${hr ? `<span class="fill${tot.have >= tot.need ? " full" : ""}">${tot.have}/${tot.need}</span>` : ""}
         ${mine ? `<span class="badge good">You · ${esc(placeOf(mine))}</span>${shiftBtns(mine)}` : ""}
         ${!mine && !open ? quickPick(emp, t, us) : ""}
         ${us.length ? `<button class="btn ${open ? "quiet" : "ghost"} sm" data-act="openunits" data-key="${key}" aria-expanded="${open}">${open ? "Close" : mine || past ? `See ${word}s` : quickPick(emp, t, us) ? `Other ${word}s` : openUnits ? `Pick a ${word}` : "Join a waitlist"}</button>` : ""}
@@ -724,7 +722,7 @@ function viewTeams() {
   const lvl = emp ? emp.level : "";
   h += `<section class="card" style="margin-top:18px"><div class="sec-title"><h2>Team roles</h2><span class="muted" style="font-size:14px">HR assigns each person's role</span></div>
     <div class="ladder">${[["Lead DSP", "Runs the team's shifts, mentors DSP Is, leads shadow shifts and holds a weekly check-in."], ["DSP II", "Experienced DSP (6+ months). Helps run activities and works with volunteers."], ["DSP I", "First 6 months. Learns the team's routine with shadow shifts and a Lead DSP as mentor."]].map(([n, d]) => `<div class="rung${n === lvl ? " me" : ""}"><span class="eyebrow">${n === lvl ? "Your role" : "Role"}</span><div class="v" style="font-size:20px">${n}</div><div class="muted" style="font-size:14px">${d}</div></div>`).join("")}</div></section>`;
-  h += outingClusters(monthKey(TODAY), false);
+  h += S.showClusters ? outingClusters(monthKey(TODAY), false) + `<p><button class="linkbtn" data-act="clusters">Hide clusters</button></p>` : `<p style="margin-top:18px"><button class="btn ghost" data-act="clusters">See resident clusters</button></p>`;
   // today's cluster rotation, only for the on-campus style teams I'm on (everyone's, if I'm on none)
   const fixedTeams = activeTeams().filter((t) => t.staffing === "fixed"), mineFixed = fixedTeams.filter((t) => emp && emp.teams.includes(t.id));
   const rotTeams = mineFixed.length || (emp && emp.teams.length) ? mineFixed : fixedTeams;
@@ -732,9 +730,9 @@ function viewTeams() {
     const blks = [0, 1, 2, 3, 4, 5].filter((b) => t.needs[b] && !isNight(b));
     if (!blks.length) continue;
     const rots = blks.map((b) => rotation(t, b, TODAY));
-    h += `<section class="card" style="margin-top:18px"><div class="sec-title"><h2>${esc(t.shortName)} rotation · today</h2><span class="muted" style="font-size:13px">One hour with each cluster, then move on</span></div><div class="tw"><table class="grid ${teamClass(t)}"><thead><tr><th></th>${blks.map((b) => `<th>${BLOCKS[b].label}</th>`).join("")}</tr></thead><tbody>`;
+    h += `<section class="card" style="margin-top:18px"><div class="sec-title"><h2>${esc(t.shortName)} rotation · today</h2><span class="muted" style="font-size:13px">1 hour per cluster</span></div><div class="tw"><table class="grid ${teamClass(t)}"><thead><tr><th></th>${blks.map((b) => `<th>${BLOCKS[b].label}</th>`).join("")}</tr></thead><tbody>`;
     for (let i = 0; i < 4; i++) h += `<tr><th>Hour ${i + 1}</th>${rots.map((r) => `<td><span class="muted tiny">${hShort(r[i].hour)}–${hShort(r[i].hour + 1)}</span><b>${r[i].cluster ? "Cluster " + r[i].cluster : "Open"}</b><small>${esc(r[i].activity)}</small></td>`).join("")}</tr>`;
-    h += `</tbody></table></div><p class="muted" style="font-size:12px;margin:8px 0 0">Clusters out on an outing are skipped. The order changes each day so every cluster gets a turn.</p></section>`;
+    h += `</tbody></table></div></section>`;
   }
   return h;
 }
@@ -754,7 +752,7 @@ function outingClusters(month, hrView) {
 function roster(t) {
   const ppl = S.employees.filter((e) => e.active !== false && e.teams.includes(t.id));
   const row = (lvl) => { const xs = ppl.filter((e) => e.level === lvl); return `<div class="rosterrow"><span class="eyebrow">${lvl}</span><span>${xs.length ? someNames(xs, 4) : '<span class="muted">Open</span>'}</span></div>`; };
-  return `<div class="roster">${row("Lead DSP")}${row("DSP II")}${row("DSP I")}</div>`;
+  return `<div class="roster">${row("Lead DSP")}</div>`;
 }
 
 /* ---------- QUIZ ---------- */
@@ -1091,6 +1089,7 @@ const actions = {
   hrweek: (d) => { S.hrWeekRef = +d.d ? addDays(S.hrWeekRef, +d.d) : TODAY; refresh(); },
   resmonth: (d) => { S.resMonth = addMonth(S.resMonth, +d.d); refresh(); },
   month: (d) => { let m = S.m + +d.d, y = S.y; if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; } S.y = y; S.m = m; const f = `${y}-${pad(m + 1)}-01`; S.sel = monthKey(TODAY) === monthKey(f) ? TODAY : f; refresh(); },
+  clusters: () => { S.showClusters = !S.showClusters; render(); },
   allblocks: () => { S.allBlocks = !S.allBlocks; render(); },
   day: (d) => { S.sel = d.date; S.open = ""; if (S.preview && d.date.slice(0, 7) !== S.preview.mk) S.preview = null; render(); const dp = $("day"); if (dp) { dp.classList.remove("enter"); void dp.offsetWidth; dp.classList.add("enter"); } if (matchMedia("(max-width: 880px)").matches) $("day").scrollIntoView({ behavior: "smooth", block: "start" }); },
   openday: (d) => goDay(d.date),
