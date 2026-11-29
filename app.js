@@ -367,7 +367,7 @@ function signedOut() {
     <p class="muted">DSPs pick 4-hour shifts on their activity team and see their week fill up. HR sees coverage for every home at a glance.</p>
     <button class="btn lg" data-act="signin">Sign in with email</button></div>
     <ol><li><b>Find your team.</b> A 2-minute quiz matches you to House & Daily Living, On-Campus, Outings or Learning.</li>
-    <li><b>Pick 4-hour shifts.</b> Want a full day? Take two back to back. Full? Join the waitlist.</li>
+    <li><b>Select your shifts.</b></li>
     <li><b>Get a heads-up.</b> Phone alerts 24 hours and 1 hour before every shift.</li></ol></section>`;
 }
 
@@ -399,7 +399,7 @@ function viewHome() {
   if (!emp.teams.length) h += `<div class="card" style="margin-bottom:18px;border-color:var(--accent)"><div class="sec-title"><h2>First, find your team</h2></div><p class="muted" style="margin:0 0 12px">You'll only see and take shifts on your team(s). Take the 2-minute quiz, or pick teams yourself.</p><button class="btn lg" data-act="tab" data-tab="quiz">Take the quiz</button> <button class="btn ghost lg" data-act="tab" data-tab="teams">See the teams</button></div>`;
 
   if (!seenTips() && emp.teams.length) h += `<section class="card tips"><div class="sec-title"><h3>How it works</h3><button class="btn sm" data-act="tipsdone">Got it</button></div>
-    <ol><li><b>Schedule</b> → tap a day → <b>4 hrs</b> or <b>8 hrs</b>.</li><li>Shift full? <b>Join waitlist</b>.</li><li>Need help? Tap the chat button.</li></ol></section>`;
+    <ol><li><b>Schedule</b> → tap a day → select a shift.</li><li>Shift full? <b>Join waitlist</b>.</li><li>Need help? Tap the chat button.</li></ol></section>`;
   h += signupBanner(emp);
   h += `<div class="grid2"><div class="stack">`;
   h += `<section class="card week"><div class="sec-title"><h3>Week of ${fmt(ws, { month: "short", day: "numeric" })} – ${fmt(we, { month: "short", day: "numeric" })}</h3>
