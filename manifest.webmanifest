@@ -1,6 +1,6 @@
 {
-  "name": "Magnolia DSP Schedule",
-  "short_name": "Magnolia",
+  "name": "My Magnolia",
+  "short_name": "My Magnolia",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#FAF8F1",
