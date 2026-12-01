@@ -250,11 +250,11 @@ $("signin-cancel").onclick = () => $("signin").close();
 $("signin-back").onclick = () => signinStep(1);
 $("signin-form").addEventListener("submit", async (e) => {
   e.preventDefault(); const email = $("email").value.trim(); if (!email) return toast("Type your email first.");
-  $("signin-send").disabled = true;
+  $("signin-send").disabled = true; $("signin-err").hidden = true;
   try {
     await B.signIn(email); $("signin-to").textContent = email; signinStep(2);
     B.waitForHandoff && B.waitForHandoff(() => { $("signin").open && $("signin").close(); toast("You're signed in."); });
-  } catch (err) { toast((err && err.friendly) || "Couldn't send the link."); }
+  } catch (err) { const m = $("signin-err"); m.textContent = (err && err.friendly) || "Couldn't send the link. Try again."; m.hidden = false; }
   $("signin-send").disabled = false;
 });
 const applyTheme = (t) => (t ? (document.documentElement.dataset.theme = t) : delete document.documentElement.dataset.theme);

@@ -750,7 +750,7 @@ async function supabaseBackend(cfg) {
       const p = pendingHandoff() || { code: randomCode(), t: Date.now() };
       localStorage.setItem(HANDOFF_KEY, JSON.stringify({ code: p.code, t: Date.now() }));
       const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: `${location.origin}/?handoff=${p.code}` } });
-      if (error) throw friendlyError(/rate|seconds/i.test(error.message) ? "Too many tries. Wait a minute, then try again." : error.message);
+      if (error) throw friendlyError(/rate|seconds/i.test(error.message) ? "Too many sign-in emails were sent in the last hour, so a new one wasn't sent. Don't use an older email link; wait a bit and try again." : error.message);
     },
     async verifyCode(email, token) {
       const { error } = await sb.auth.verifyOtp({ email, token, type: "email" });
