@@ -1,6 +1,6 @@
 // Shift alerts: phone push + email backup, about 24 hours and 1 hour before each shift,
 // plus "you're off the waitlist" messages, and once a day "your sign-up opens tomorrow" /
-// "sign-up closes in 3 days" nudges. Supabase pings this every 10 minutes (supabase/alerts-cron.sql);
+// "sign-up closes in 3 days" nudges (per 2-week cycle). Supabase pings this every 10 minutes (supabase/alerts-cron.sql);
 // Vercel's daily cron is a backup. It only ever sends what's due, and logs each alert so nothing goes out twice.
 //
 //   GET /api/notify            → send what's due (returns counts only)
@@ -141,11 +141,12 @@ module.exports = async (req, res) => {
       return { open: d.total, pushed: p, emailed: e };
     };
     // ---- once a day: "your sign-up opens tomorrow" and "sign-up closes in 3 days" (only if under hours) ----
-    const monthWord = (d) => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
+    const md = (d) => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+    const cyc = (c) => { const e = new Date(new Date(c + "T12:00:00Z").getTime() + 13 * 864e5).toISOString().slice(0, 10); return `${md(c)}–${c.slice(5, 7) === e.slice(5, 7) ? +e.slice(8) : md(e)}`; };
     const shortDay = (d) => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric", timeZone: "UTC" });
     const nudgeText = (n) => n.kind === "opens"
-      ? { title: `Your ${monthWord(n.month)} sign-up opens tomorrow`, body: `Pick your ${monthWord(n.month)} shifts starting ${shortDay(n.opens)}. Tip: tap Fill my month to book it all at once.` }
-      : { title: `${monthWord(n.month)} sign-up closes ${shortDay(n.closes)}`, body: `You have ${n.booked} of about ${n.target * 4} hours booked for ${monthWord(n.month)}. Book the rest before it closes.` };
+      ? { title: `Sign-up for ${cyc(n.month)} opens tomorrow`, body: `Your sign-up opens ${shortDay(n.opens)}. If your usual schedule is set, just open the app and it books itself. Otherwise tap Book my 2 weeks.` }
+      : { title: `Sign-up for ${cyc(n.month)} closes ${shortDay(n.closes)}`, body: `You have ${n.booked} of ${n.target * 2} hours booked for ${cyc(n.month)}. Book the rest before it closes.` };
     const signupNudges = async (force) => {
       if (!force && !(digestDue && (await rpc("signup_nudge_claim", { p_day: today })))) return null;
       const list = (await rpc("signup_nudges", { p_today: today })) || [];

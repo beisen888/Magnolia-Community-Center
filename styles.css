@@ -854,3 +854,32 @@ html.bigtext body{zoom:1.15}
 .wshift b{font-size:16px}
 .wshift span{color:var(--muted);font-size:14px}
 .wsh .off{color:var(--muted);font-size:15px}
+
+/* Schedule: next 2 weeks card */
+.cyclecard{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:18px 18px 16px;margin:0 0 16px;box-shadow:0 1px 0 var(--line)}
+.cytop{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.cyhrs{display:flex;align-items:baseline;gap:8px;margin:6px 0 2px}
+.cyhrs b{font-family:var(--f-display);font-size:40px;line-height:1;color:var(--accent)}
+.cyhrs span{color:var(--muted);font-size:16px}
+.cyclecard .mbar{height:12px;margin:8px 0 10px}
+.cyclecard .mbar i{background:linear-gradient(90deg,var(--accent),var(--accent-2))}
+.usual{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0 0;padding:12px 14px;border-radius:14px;background:var(--sunk)}
+.usual>div{display:flex;flex-direction:column;gap:2px;font-size:15px}
+.usual span{color:var(--muted);font-size:14.5px}
+.usual em{font-style:normal;font-weight:700;font-size:13px;color:var(--accent)}
+.cybtns{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px}
+.cybtns .btn{flex:none}
+.cybtns span{font-size:14px}
+.cyclecard .signnote{margin:12px 0 0}
+.autobox{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border-radius:14px;border:2px solid var(--accent);background:color-mix(in srgb,var(--accent) 7%,var(--surface));cursor:pointer}
+.autobox input{width:22px;height:22px;margin-top:2px;accent-color:var(--accent);flex:none}
+.autobox span{display:flex;flex-direction:column;font-size:14.5px;color:var(--muted)}
+.autobox b{color:var(--ink);font-size:16px}
+.hrnote{display:block;font-size:14px;padding:8px 12px;border-radius:10px;background:color-mix(in srgb,var(--gold) 14%,var(--surface));border-left:4px solid var(--gold)}
+
+/* My week polish */
+.wday{transition:transform .12s ease,box-shadow .12s ease}
+.wday:hover{transform:translateY(-1px);box-shadow:0 3px 10px rgba(0,0,0,.06)}
+.wday.today{background:color-mix(in srgb,var(--accent) 6%,var(--surface))}
+.wshift b{color:var(--ink)}
+.wday:has(.off){background:transparent;border-style:dashed}

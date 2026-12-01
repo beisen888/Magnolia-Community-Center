@@ -21,34 +21,33 @@
 const SUPABASE_CDN = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 const WAITLIST_MAX = 10, CLUSTER_MAX = 8, DROP_HOURS = 72;   // cancel only 3+ days ahead, and only with someone waiting
 
-/* ---------- monthly sign-up windows, by rank (same rule as signup_window() in the database) ----------
- * A month's schedule opens in the month before: Lead DSPs the 2nd week, DSP IIs a week later, DSP Is a week after that.
- * Weeks start Monday; week 1 is the week holding the 1st. Sign-up closes the Sunday before the last week of that
- * month before (the week holding its last day), so HR has that week to fill gaps. DSP Is always get at least a week.
- * Priority (a DSP's first month, and merit award winners HR picks) opens a week before Lead DSPs. */
+/* ---------- 2-week sign-up cycles, by rank ---------- */
 const RANKS = ["Lead DSP", "DSP II", "DSP I"];
-function signupWindow(month) {   // month "YYYY-MM" being scheduled → ISO dates
-  const [y, m] = month.split("-").map(Number);
-  const first = new Date(y, m - 2, 1), last = new Date(y, m - 1, 0);
-  const mon = (d) => { const x = new Date(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
-  const plus = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
-  const wk1 = mon(first), lead = plus(wk1, 7), ii = plus(wk1, 14), i = plus(wk1, 21);
-  let close = plus(mon(last), -1); if (close < plus(i, 6)) close = plus(i, 6);
-  return { month, prio: isoDate(wk1), lead: isoDate(lead), ii: isoDate(ii), i: isoDate(i), close: isoDate(close) };
+/* Two-week cycles, Monday to Sunday, counted from a fixed Monday. Sign-up for a cycle opens 2 weeks before it starts:
+ * Priority (new hires and merit winners) day 1, Lead DSPs day 2, DSP IIs day 3, DSP Is day 4. It closes the Thursday
+ * before the cycle starts, so HR has 4 days to fill gaps. Same rule as signup_window() in supabase/dsp.sql. */
+const CYCLE_ANCHOR = "2026-11-30";
+function cycleOf(date) {   // any date → the Monday its 2-week cycle starts
+  const a = new Date(CYCLE_ANCHOR + "T12:00"), d = new Date(String(date).slice(0, 10) + "T12:00");
+  const k = Math.floor(Math.round((d - a) / 864e5) / 14), x = new Date(a); x.setDate(a.getDate() + 14 * k); return isoDate(x);
+}
+function signupWindow(date) {   // any date in a cycle → that cycle's sign-up dates
+  const s = new Date(cycleOf(date) + "T12:00"), plus = (n) => { const x = new Date(s); x.setDate(s.getDate() + n); return isoDate(x); };
+  return { cycle: plus(0), end: plus(13), prio: plus(-14), lead: plus(-13), ii: plus(-12), i: plus(-11), close: plus(-4) };
 }
 const rankOpens = (w, level) => (level === "Priority" ? w.prio : level === "Lead DSP" ? w.lead : level === "DSP II" ? w.ii : w.i);
-/* first month on the job (hired within 45 days of the month starting) or a merit award for that month */
-function hasPriority(emp, month) {
+/* new hires (hired within 30 days of a cycle starting) and merit award winners for that cycle pick first */
+function hasPriority(emp, date) {
   if (!emp) return false;
-  if (emp.priorityMonth === month) return true;
+  const c = cycleOf(date);
+  if (emp.priorityMonth === c) return true;
   if (!emp.hireDate) return false;
-  const [y, m] = month.split("-").map(Number), start = new Date(y, m - 1, 1);
-  return new Date(emp.hireDate + "T12:00") >= new Date(start.getTime() - 45 * 864e5);
+  return new Date(emp.hireDate + "T12:00") >= new Date(new Date(c + "T12:00").getTime() - 30 * 864e5);
 }
 /* can someone at this level pick shifts on this date, today? */
-function pickOpen(level, date, today) { const w = signupWindow(date.slice(0, 7)); return today >= rankOpens(w, level) && today <= w.close; }
-/* has this level's window for that month opened (waitlists stay open after sign-up closes) */
-function pickOpened(level, date, today) { return today >= rankOpens(signupWindow(date.slice(0, 7)), level); }
+function pickOpen(level, date, today) { const w = signupWindow(date); return today >= rankOpens(w, level) && today <= w.close; }
+/* has this level's window for that cycle opened (waitlists stay open after sign-up closes) */
+function pickOpened(level, date, today) { return today >= rankOpens(signupWindow(date), level); }
 
 /* ---------------- staffing rules (shared by both backends and the UI) ---------------- */
 const DAY0 = Date.UTC(2000, 0, 3);
@@ -321,7 +320,7 @@ function previewBackend(cfg) {
   const takenIn = (sl) => st.signups.filter((s) => sameSlot(s, sl)).length + tempsIn(sl);
   const checkTake = (sl, asHr) => {
     const t = teamOf(sl.teamId), n = needOf(sl), e = st.employees.find((x) => x.id === sl.employeeId);
-    if (!asHr && e && !pickOpen(e.level, sl.date, isoDate(new Date()))) throw friendlyError(`Sign-up for ${new Date(sl.date + "T12:00").toLocaleDateString("en-US", { month: "long" })} isn't open for ${e.level}s right now.`);
+    if (!asHr && e && !pickOpen(hasPriority(e, sl.date) ? "Priority" : e.level, sl.date, isoDate(new Date()))) throw friendlyError("Sign-up for those 2 weeks isn't open for you right now.");
     if (t.needsLicense && e && !e.hasLicense) throw friendlyError("Off-campus outings need a driver's license.");
     if (n === 0) throw friendlyError("That team doesn't work this block.");
     if (n < 0) throw friendlyError(t.staffing === "home" ? "Pick which house you're working." : t.staffing === "cluster" ? "Pick which outing cluster you're working." : "That slot doesn't exist.");

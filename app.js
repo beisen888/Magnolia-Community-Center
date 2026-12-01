@@ -53,23 +53,29 @@ const sortedHomes = () => [...S.homes].sort((a, b) => a.sort - b.sort || a.id - 
 const myEmp = () => (S.me ? S.employees.find((e) => e.userId === S.me.userId) : null);
 const isAdmin = () => !!(S.me && S.me.isAdmin);
 const isLocked = (date) => (S.settings.lockedWeeks || []).includes(weekStart(date));
-/* monthly sign-up windows by rank (signupWindow / pickOpen live in data.js) */
+/* 2-week sign-up cycles by rank (cycleOf / signupWindow / pickOpen live in data.js) */
 const levelOf = (emp) => (emp && emp.level) || "DSP I";
 const monthWord = (ds) => parse(ds.slice(0, 7) + "-01").toLocaleDateString("en-US", { month: "long" });
 const shortDay = (ds) => fmt(ds, { month: "short", day: "numeric" });
-/* the month whose sign-up is happening now (or comes next) */
-function activeSignupMonth() {
-  for (let k = 0; k < 3; k++) { const m = addMonth(monthKey(TODAY), k), w = signupWindow(m); if (TODAY <= w.close) return m; }
-  return addMonth(monthKey(TODAY), 1);
+/* the cycle whose sign-up is happening now (or comes next), as its Monday */
+function activeCycle() {
+  for (let k = 0; k < 4; k++) { const c = addDays(cycleOf(TODAY), 14 * k); if (TODAY <= signupWindow(c).close) return c; }
+  return addDays(cycleOf(TODAY), 28);
 }
+/* "Dec 14–27" or "Dec 28 – Jan 10" */
+function cycleLabel(c) {
+  const e = addDays(c, 13), same = c.slice(5, 7) === e.slice(5, 7);
+  return `${fmt(c, { month: "short", day: "numeric" })}${same ? "–" + parse(e).getDate() : " – " + fmt(e, { month: "short", day: "numeric" })}`;
+}
+const inCycle = (date, c) => date >= c && date <= addDays(c, 13);
 /* the sign-up group someone picks with for a date: "Priority" in their first month or with a merit award */
-const rankOf = (emp, date) => (hasPriority(emp, monthKey(date)) ? "Priority" : levelOf(emp));
+const rankOf = (emp, date) => (hasPriority(emp, date) ? "Priority" : levelOf(emp));
 const rankWord = (r) => (r === "Priority" ? "you (priority)" : r + "s");
 /* why someone can't pick on a date, in a few words (or "" when they can) */
 function windowNote(emp, date) {
-  const w = signupWindow(monthKey(date)), lv = rankOf(emp, date), opens = rankOpens(w, lv);
-  if (TODAY < opens) return `${monthWord(date)} sign-up opens for ${rankWord(lv)} on ${shortDay(opens)}`;
-  if (TODAY > w.close) return `${monthWord(date)} sign-up closed ${shortDay(w.close)}`;
+  const w = signupWindow(date), lv = rankOf(emp, date), opens = rankOpens(w, lv);
+  if (TODAY < opens) return `${cycleLabel(w.cycle)} sign-up opens for ${rankWord(lv)} on ${shortDay(opens)}`;
+  if (TODAY > w.close) return `${cycleLabel(w.cycle)} sign-up closed ${shortDay(w.close)}`;
   return "";
 }
 const someNames = (xs, n = 4) => xs.slice(0, n).map((e) => esc(e.name || "Unnamed")).join(", ") + (xs.length > n ? ` <span class="muted">+ ${xs.length - n} more</span>` : "");
@@ -93,7 +99,7 @@ const tempN = (sl) => IDX.temp.get(skey(sl)) || 0;
 const taken = (sl) => (IDX.slot.get(skey(sl)) || []).length + tempN(sl);
 /* Pilot rule: once a month's sign-up has closed, agency temps cover every gap, so DSPs see each
    shift fully staffed (2 DSPs). HR with HR tools on, and the HR tab, still see the real gaps. */
-const tempCovered = (sl) => !(isAdmin() && S.hrTools) && TODAY > signupWindow(monthKey(sl.date)).close;
+const tempCovered = (sl) => !(isAdmin() && S.hrTools) && TODAY > signupWindow(sl.date).close;
 const gapTemps = (sl) => (tempCovered(sl) ? Math.max(0, sl.need - taken(sl)) : 0);
 const filled = (sl) => taken(sl) + gapTemps(sl);
 const inTeam = (date, block, teamId) => IDX.team.get(`${date}|${block}|${teamId}`) || [];
@@ -149,14 +155,14 @@ const offerOf = (signupId) => (S.offers || []).find((o) => o.signupId === signup
 const signupById = (id) => S.signups.find((x) => x.id === id);
 const slotText = (s) => { const t = teamById(s.teamId); return `${short(s.date)} · ${BLOCKS[s.block].label} · ${t ? t.shortName : ""}${placeOf(s) ? " · " + placeOf(s) : ""}`; };
 const canApprove = (emp, teamId) => isAdmin() || (leadOf(emp) && emp.teams.includes(teamId));
-/* what I can do with my own shift: cancel (3+ days out, someone waiting), call out (inside 3 days), or offer it to a teammate */
+/* what I can do with my own shift: cancel (3+ days out), or inside 3 days, contact HR */
 function shiftBtns(s) {
   if (startsAt(s).getTime() <= Date.now()) return "";
   const o = offerOf(s.id);
   if (o) return `<span class="badge">${o.status === "claimed" ? "A DSP took it · waiting for approval" : "Cancel pending · waiting for a DSP to accept"}</span><button class="linkbtn" data-act="canceloffer" data-id="${o.id}">Keep my shift</button>`;
   if (canDrop(s)) return `<button class="btn ghost sm" data-act="drop" data-id="${s.id}">Cancel</button>`;
   if (farEnough(s)) return `<button class="btn ghost sm" data-act="offer" data-id="${s.id}">Cancel</button>`;
-  return `<span class="muted tiny">Can't cancel within 3 days</span><button class="btn danger sm" data-act="callout" data-id="${s.id}">Emergency call-out</button>`;
+  return `<span class="hrnote"><b>Less than 3 days away.</b> Sick or an emergency? Contact HR right away.</span>`;
 }
 function basicOk(emp, date, block, team) {
   if (!emp || !team || !emp.teams.includes(team.id) || offOn(emp.id, date)) return false;
@@ -217,6 +223,7 @@ async function refresh() {
     if (isAdmin() && S.admins === null) { S.admins = []; B.listAdmins().then((a) => { S.admins = a; render(); }).catch(() => {}); }
   } catch (e) { S.notice = (e && e.friendly) || "Couldn't load the schedule. Check your connection and refresh."; }
   render();
+  if (S.loaded && !S.notice) maybeAutoBook();
 }
 async function act(fn, ok) {
   try { const r = await fn(); if (ok) toast(typeof ok === "function" ? ok(r) : ok); }
@@ -410,7 +417,7 @@ function viewHome() {
   if (!emp.teams.length) h += `<div class="card" style="margin-bottom:18px;border-color:var(--accent)"><div class="sec-title"><h2>First, find your team</h2></div><p class="muted" style="margin:0 0 12px">You'll only see and take shifts on your team(s). Take the 2-minute quiz, or pick teams yourself.</p><button class="btn lg" data-act="tab" data-tab="quiz">Take the quiz</button> <button class="btn ghost lg" data-act="tab" data-tab="teams">See the teams</button></div>`;
 
   if (!seenTips() && emp.teams.length) h += `<section class="card tips"><div class="sec-title"><h3>How it works</h3><button class="btn sm" data-act="tipsdone">Got it</button></div>
-    <ol><li><b>Schedule</b> → tap a day → select a shift.</li><li>Shift full? <b>Join waitlist</b>.</li><li>Need help? Tap the chat button.</li></ol></section>`;
+    <ol><li><b>Schedule</b> → set <b>My usual schedule</b> once. It books itself every 2 weeks.</li><li>Or tap a day → select a shift. Full? <b>Join waitlist</b>.</li><li>Can't make it within 3 days? <b>Contact HR.</b></li></ol></section>`;
   h += signupBanner(emp);
   h += `<div class="grid2"><div class="stack">`;
   h += `<section class="card week"><div class="sec-title"><h3>Week of ${fmt(ws, { month: "short", day: "numeric" })} – ${fmt(we, { month: "short", day: "numeric" })}</h3>
@@ -435,34 +442,47 @@ function openForMe(emp, ws, we) {
   }
   return list.sort((a, b) => (a.d !== b.d ? (a.d < b.d ? -1 : 1) : a.b - b.b || a.t.sort - b.t.sort));
 }
-/* Schedule header: hours bar for the month (with each week), then the two ways to sign up */
-function monthHeader(emp, mk, hrs, last) {
-  const days = parse(last).getDate(), goal = Math.round(((emp.weeklyTarget || 40) * days) / 7), pct = Math.min(100, goal ? (hrs / goal) * 100 : 0), mon = monthName(mk).split(" ")[0];
-  const weeks = []; for (let ws = weekStart(mk + "-01"); ws <= last; ws = addDays(ws, 7)) {
-    const from = ws < mk + "-01" ? mk + "-01" : ws, to = addDays(ws, 6) > last ? last : addDays(ws, 6);
-    weeks.push({ from, to, h: S.signups.filter((x) => x.employeeId === emp.id && x.date >= from && x.date <= to).length * 4 }); }
-  let h = `<div class="monthbar"><div class="mbtop"><span><b>${hrsTxt(hrs)} hrs</b> signed up for ${mon} <span class="muted">· goal about ${goal}</span></span>${hrs ? `<button class="linkbtn" data-act="printmonth">Print my month</button>` : ""}</div>
-    <div class="mbar" role="img" aria-label="${hrs} of about ${goal} hours"><i style="width:${pct}%"></i></div>
-    <div class="mweeks">${weeks.map((w) => `<span><b>${w.h}h</b> ${fmt(w.from, { month: "short", day: "numeric" })}–${parse(w.to).getDate()}</span>`).join("")}</div></div>`;
-  if (last < TODAY) return h;
-  const w = signupWindow(mk), opens = rankOpens(w, rankOf(emp, mk + "-01"));
-  if (TODAY > w.close) return h + `<p class="muted signnote">${mon} sign-up has closed. Full shifts still take a waitlist.</p>`;
-  if (TODAY < opens) return h + `<p class="muted signnote">${mon} sign-up opens for you on ${long(opens)}. Set your days and times now so Fill my month is ready. <button class="linkbtn" data-act="editprefs">Set days and times</button></p>`;
-  const P = prefsOf(emp);
-  return h + `<div class="signup2">
-    <div class="opt"><b>Option 1: Book your entire month</b><span>Your days and times: ${P ? `<b>${esc(prefsText(P))}</b>` : "not set yet"} <button class="linkbtn" data-act="editprefs">${P ? "Change" : "Set them"}</button></span><button class="btn gold" data-act="autofill">Fill my month for me</button></div>
-    <div class="opt"><b>Option 2: Book day by day</b><span>Tap a day, then pick an open shift or join the waitlist.</span></div></div>`;
+/* Schedule header: the next 2 weeks — hours booked, my usual schedule, and one button to book it */
+function cycleHeader(emp) {
+  const c = activeCycle(), w = signupWindow(c), lab = cycleLabel(c), goal = 2 * (emp.weeklyTarget || 40), P = prefsOf(emp);
+  const mineIn = (a, z) => S.signups.filter((x) => x.employeeId === emp.id && x.date >= a && x.date <= z).length * 4;
+  const hrs = mineIn(c, addDays(c, 13)), pct = Math.min(100, (hrs / goal) * 100), opens = rankOpens(w, rankOf(emp, c));
+  const open = TODAY >= opens && TODAY <= w.close;
+  let h = `<div class="cyclecard"><div class="cytop"><span class="eyebrow">Next 2 weeks · ${lab}</span><span>${hrs >= goal ? `<span class="badge good">All set ✓</span> ` : ""}<button class="linkbtn" data-act="printmonth">Print</button></span></div>
+    <div class="cyhrs"><b>${hrs}</b><span>of ${goal} hours booked</span></div>
+    <div class="mbar" role="img" aria-label="${hrs} of ${goal} hours"><i style="width:${pct}%"></i></div>
+    <div class="mweeks">${[c, addDays(c, 7)].map((ws) => `<span><b>${mineIn(ws, addDays(ws, 6))}h</b> week of ${fmt(ws, { month: "short", day: "numeric" })}</span>`).join("")}</div>
+    <div class="usual"><div><b>My usual schedule</b><span>${P ? esc(prefsText(P)) : "Not set yet. Set it once and it books itself every 2 weeks."}</span>${P && P.auto ? `<em>✓ Books itself every 2 weeks</em>` : ""}</div><button class="btn ${P ? "quiet" : "gold"} sm" data-act="usual">${P ? "Change" : "Set it up"}</button></div>`;
+  if (TODAY > w.close) h += `<p class="signnote">Sign-up for ${lab} has closed. Full shifts still take a waitlist.</p>`;
+  else if (!open) h += `<p class="signnote">Sign-up opens for you on <b>${long(opens)}</b>.${P && P.auto ? " Your usual schedule books itself then." : ""}</p>`;
+  else if (hrs < goal) h += `<div class="cybtns"><button class="btn gold lg" data-act="fillcycle">${hrs ? "Add hours" : "Book my 2 weeks"}</button><span class="muted">or tap a day below to pick shifts yourself</span></div>`;
+  return h + `</div>`;
 }
-/* Fill my month: plan every week of a month at once (weekly target per week, preferences respected) */
-function monthPlan(emp, mk) {
-  const first = `${mk}-01`, last = addDays(addMonth(mk, 1) + "-01", -1), target = emp.weeklyTarget || 40, plan = [], weeks = [];
-  for (let ws = weekStart(first); ws <= last; ws = addDays(ws, 7)) {
-    const from = ws < first ? first : ws, to = addDays(ws, 6) > last ? last : addDays(ws, 6);
+/* a plan for one 2-week cycle: each week up to my weekly target, on my usual days and times */
+function cyclePlan(emp, c) {
+  const target = emp.weeklyTarget || 40, plan = [], weeks = [];
+  for (const ws of [c, addDays(c, 7)]) {
+    const from = ws < TODAY ? TODAY : ws, to = addDays(ws, 6);
     if (to < TODAY) continue;
     const before = weekHours(emp.id, ws), add = fillPlan(emp, openForMe(emp, from, to), before, target);
-    if (add.length) { plan.push(...add); weeks.push({ ws, from, to, before, n: add.length }); }
+    if (add.length) { plan.push(...add); weeks.push({ ws, from: ws, to, before, n: add.length }); }
   }
-  return { mk, plan, weeks, target };
+  return { c, plan, weeks, target };
+}
+/* "My usual schedule" with auto-booking on: book it the moment my sign-up opens (once per cycle) */
+let autoBusy = false;
+async function maybeAutoBook() {
+  const emp = myEmp(); if (autoBusy || !B || !emp || !emp.teams.length || (isAdmin() && S.hrTools)) return;
+  const P = prefsOf(emp); if (!P || !P.auto) return;
+  const c = activeCycle(); if (P.autoDone === c || !pickOpen(rankOf(emp, c), c, TODAY)) return;
+  autoBusy = true; let ok = 0;
+  try {
+    for (const x of cyclePlan(emp, c).plan) { try { await B.take({ date: x.d, block: x.b, teamId: x.t.id, homeId: x.pick.homeId, clusterNo: x.pick.clusterNo }); ok++; } catch (_) {} }
+    const prefs = { ...P, autoDone: c }; emp.prefs = prefs;
+    try { localStorage.setItem("magnolia-prefs", JSON.stringify(prefs)); } catch (_) {}
+    try { await B.updateMe({ prefs }); } catch (_) {}
+  } finally { autoBusy = false; }
+  if (ok) { toast(`Your usual schedule is booked for ${cycleLabel(c)}: ${plural(ok, "shift")}, ${ok * 4} hours.`); await refresh(); }
 }
 /* ---------- shift preferences: which days and times I like, and my longest day ---------- */
 const DAYN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -478,7 +498,7 @@ function prefsText(p) {
   const times = b.length === 6 ? "any time" : run && b.length ? `${clock(BLOCKS[b[0]].start * 60)}–${clock(BLOCKS[b[b.length - 1]].end * 60)}` : b.map((x) => BLOCKS[x].label).join(", ");
   return `${days} · ${times} · up to ${p.maxPerDay || 8} hrs a day`;
 }
-/* the form, used in My profile and the first time someone taps Fill my month */
+/* the "My usual schedule" form, used in My profile and on Schedule */
 function prefsForm(emp, then) {
   const p = prefsOf(emp) || { days: [1, 2, 3, 4, 5], blocks: [2, 3, 4], maxPerDay: 8 };
   const tog = (name, v, label, on) => `<label class="tog"><input type="checkbox" name="${name}" value="${v}"${on ? " checked" : ""}><span>${label}</span></label>`;
@@ -486,7 +506,8 @@ function prefsForm(emp, then) {
     <div><span class="eyebrow">Days I like to work</span><div class="togs">${[1, 2, 3, 4, 5, 6, 0].map((d) => tog("day", d, DAYN[d], p.days.includes(d))).join("")}</div></div>
     <div><span class="eyebrow">Times I like to work</span><div class="togs">${BLOCKS.map((b, i) => tog("blk", i, b.label.replace(/\s?(AM|PM)/g, (m) => m.trim().toLowerCase()[0]), p.blocks.includes(i))).join("")}</div></div>
     <div><span class="eyebrow">Longest day</span><div class="togs">${[4, 8].map((n) => `<label class="tog"><input type="radio" name="max" value="${n}"${(p.maxPerDay || 8) === n ? " checked" : ""}><span>${n} hrs</span></label>`).join("")}</div></div>
-    <div class="rowact" style="margin:0;justify-content:flex-start">${then === "plan" ? `<button type="button" class="btn quiet" data-act="cancelplan">Not now</button><button class="btn gold">Save and fill my month</button>` : then ? `<button type="button" class="btn quiet" data-act="cancelplan">Cancel</button><button class="btn">Save days and times</button>` : `<button class="btn">Save preferences</button>`}</div></form>`;
+    <label class="autobox"><input type="checkbox" name="auto"${p.auto !== false ? " checked" : ""}><span><b>Book these for me automatically</b>every 2 weeks, as soon as my sign-up opens</span></label>
+    <div class="rowact" style="margin:0;justify-content:flex-start">${then === "plan" ? `<button type="button" class="btn quiet" data-act="cancelplan">Not now</button><button class="btn gold">Save and book my 2 weeks</button>` : then ? `<button type="button" class="btn quiet" data-act="cancelplan">Cancel</button><button class="btn">Save</button>` : `<button class="btn">Save preferences</button>`}</div></form>`;
 }
 /* a plan that gets me to my weekly target: at most 8 hours a day, back-to-back blocks first */
 function fillPlan(emp, list, hours, target) {
@@ -559,15 +580,15 @@ function rotList(team, s) {
   if (!r || !r.some((x) => x.cluster)) return "";
   return `<div class="myrot"><b>Your rotation</b><ol>${r.map((x) => `<li><span class="tm">${hShort(x.hour)}–${hShort(x.hour + 1)}</span><b>Cluster ${x.cluster}</b><span class="muted">${esc(x.activity)}</span></li>`).join("")}</ol></div>`;
 }
-/* My week banner: "your sign-up opens soon" (7 days ahead) or "sign-up is open, here's how many hours you have" */
+/* My week banner: the next 2 weeks' sign-up — opens soon, open (with hours booked), or booked automatically */
 function signupBanner(emp) {
   if (!emp || !emp.teams.length) return "";
-  const m = activeSignupMonth(), w = signupWindow(m), opens = rankOpens(w, rankOf(emp, m + "-01")), mon = monthWord(m + "-01");
-  const booked = S.signups.filter((x) => x.employeeId === emp.id && x.date.slice(0, 7) === m).length * 4;
+  const c = activeCycle(), w = signupWindow(c), opens = rankOpens(w, rankOf(emp, c)), lab = cycleLabel(c), P = prefsOf(emp);
+  const booked = S.signups.filter((x) => x.employeeId === emp.id && inCycle(x.date, c)).length * 4, goal = 2 * (emp.weeklyTarget || 40);
   if (TODAY < opens && (parse(opens) - parse(TODAY)) / 864e5 <= 7)
-    return `<section class="card signup-banner"><div><b>Your ${mon} sign-up opens ${(parse(opens) - parse(TODAY)) / 864e5 === 1 ? "tomorrow" : "on " + long(opens)}.</b><span>Set your preferences now so Fill my month is ready.</span></div><button class="btn" data-act="tab" data-tab="profile">Set preferences</button></section>`;
+    return `<section class="card signup-banner"><div><b>Sign-up for ${lab} opens for you ${(parse(opens) - parse(TODAY)) / 864e5 === 1 ? "tomorrow" : "on " + long(opens)}.</b><span>${P && P.auto ? "Your usual schedule will book itself. Nothing to do." : "Save your usual days and times and it books itself."}</span></div>${P && P.auto ? "" : `<button class="btn" data-act="usual">Set my usual schedule</button>`}</section>`;
   if (TODAY >= opens && TODAY <= w.close)
-    return `<section class="card signup-banner open"><div><b>${mon} sign-up is open until ${long(w.close)}.</b><span>You have ${booked} hours booked for ${mon}.</span></div><button class="btn gold" data-act="fillmonth" data-m="${m}">Fill my month</button></section>`;
+    return `<section class="card signup-banner open"><div><b>${booked ? `You're booked ${booked} of ${goal} hrs for ${lab}.` : `Sign-up for ${lab} is open.`}</b><span>Open until ${long(w.close)}.</span></div>${booked < goal ? `<button class="btn gold" data-act="fillcycle">${booked ? "Add hours" : "Book my 2 weeks"}</button>` : `<span class="badge good">All set ✓</span>`}</section>`;
   return "";
 }
 function nextShift(emp) {
@@ -585,19 +606,19 @@ function nextShift(emp) {
     ${t ? rotationHtml(t, s) : ""}
     ${shiftBtns(s) ? `<div class="rowact" style="justify-content:flex-start;align-items:center;margin:12px 0 0"><span class="muted tiny">Can't make it?</span>${shiftBtns(s)}</div>` : ""}</section>`;
 }
-/* the sign-up calendar for the month being scheduled: Lead DSPs → DSP IIs → DSP Is → closes */
-function windowTimeline(month, me) {
-  const w = signupWindow(month), steps = [["Priority", w.prio, "Priority"], ["Lead DSPs", w.lead, "Lead DSP"], ["DSP IIs", w.ii, "DSP II"], ["DSP Is", w.i, "DSP I"], ["Sign-up closes", w.close, null]];
+/* the sign-up calendar for the 2 weeks being scheduled: Priority → Lead DSPs → DSP IIs → DSP Is → closes */
+function windowTimeline(c, me) {
+  const w = signupWindow(c), steps = [["Priority", w.prio, "Priority"], ["Lead DSPs", w.lead, "Lead DSP"], ["DSP IIs", w.ii, "DSP II"], ["DSP Is", w.i, "DSP I"], ["Sign-up closes", w.close, null]];
   const now = steps.filter((x) => TODAY >= x[1]).length;   // how many steps have started
   return `<ol class="wline">${steps.map(([lab, d, lv], k) => `<li class="${k < now ? "done" : ""}${k === now - 1 ? " now" : ""}${me && lv === me ? " mine" : ""}"><i></i><b>${lab}</b><span>${lv ? "" : "end of "}${shortDay(d)}</span>${me && lv === me ? `<em>You</em>` : ""}</li>`).join("")}</ol>`;
 }
 function cycleCard(emp) {
-  const m = activeSignupMonth(), w = signupWindow(m), lv = rankOf(emp, m + "-01"), opens = rankOpens(w, lv);
-  const why = lv !== "Priority" ? "" : emp.priorityMonth === m ? " You won a merit award, so you pick first." : " It's your first month, so you pick first.";
-  const msg = TODAY < opens ? `<b>${monthWord(m + "-01")} sign-up opens for you on ${long(opens)}.</b>${why || " New DSPs and merit award winners pick first, then Lead DSPs, DSP IIs and DSP Is."}`
-    : TODAY <= w.close ? `<b>${monthWord(m + "-01")} sign-up is open for you until ${long(w.close)}.</b>${why}`
-    : `<b>${monthWord(m + "-01")} sign-up has closed.</b>`;
-  return `<section class="card"><span class="eyebrow">Sign-up calendar · ${monthName(m)}</span><p style="margin:6px 0 10px;font-size:15px">${msg}</p>${windowTimeline(m, lv)}
+  const c = activeCycle(), w = signupWindow(c), lv = rankOf(emp, c), opens = rankOpens(w, lv), lab = cycleLabel(c);
+  const why = lv !== "Priority" ? "" : emp.priorityMonth === c ? " You won a merit award, so you pick first." : " You're new, so you pick first.";
+  const msg = TODAY < opens ? `<b>Sign-up for ${lab} opens for you on ${long(opens)}.</b>${why || " New DSPs and merit award winners pick first, then Lead DSPs, DSP IIs and DSP Is, one day apart."}`
+    : TODAY <= w.close ? `<b>Sign-up for ${lab} is open for you until ${long(w.close)}.</b>${why}`
+    : `<b>Sign-up for ${lab} has closed.</b>`;
+  return `<section class="card"><span class="eyebrow">Sign-up calendar · ${lab}</span><p style="margin:6px 0 10px;font-size:15px">${msg}</p>${windowTimeline(c, lv)}
     <p class="muted note">Can't cancel within 3 days of a shift.</p></section>`;
 }
 function alertsBlock() {
@@ -615,7 +636,7 @@ function viewProfile() {
   if (!emp) return `<div class="empty">Loading…</div>`;
   const P = prefsOf(emp);
   return `<div class="sec-title"><h2>My profile</h2><button class="linkbtn" data-act="tab" data-tab="home">Back to My week</button></div>
-    <div class="grid2"><div class="stack"><section class="card"><span class="eyebrow">Shift preferences</span><p class="muted" style="margin:4px 0 12px;font-size:13.5px">${P ? `Now: <b style="color:var(--ink)">${esc(prefsText(P))}</b>. ` : ""}Used by Fill my month.</p>${prefsForm(emp)}</section>${profileCard(emp)}</div><div class="stack">${cycleCard(emp)}</div></div>`;
+    <div class="grid2"><div class="stack"><section class="card"><span class="eyebrow">My usual schedule</span><p class="muted" style="margin:4px 0 12px;font-size:13.5px">${P ? `Now: <b style="color:var(--ink)">${esc(prefsText(P))}</b>. ` : ""}Used to book your 2 weeks.</p>${prefsForm(emp, "sched")}</section>${profileCard(emp)}</div><div class="stack">${cycleCard(emp)}</div></div>`;
 }
 function profileCard(emp) {
   return `<section class="card"><span class="eyebrow">Alerts and details</span>
@@ -644,20 +665,19 @@ function viewSchedule() {
   }
   let wk = "";
   if (emp && emp.teams.length) {
-    const last = addDays(addMonth(mk, 1) + "-01", -1), hrs = S.signups.filter((x) => x.employeeId === emp.id && x.date.slice(0, 7) === mk).length * 4;
     if (S.askPrefs) {
-      wk = `<div class="plan ask"><div><b>${prefsOf(emp) ? "Change your preferences" : "First, when do you like to work?"}</b><span class="muted">Fill my month picks shifts on these days and times. Change them any month.</span></div>${prefsForm(emp, S.prefsThen || "plan")}</div>`;
-    } else if (S.preview && S.preview.mk === mk) { const P = S.preview, n = P.plan.length;
-      wk = `<div class="plan"><div><b>Here's a plan for ${monthName(mk).split(" ")[0]}: ${plural(n, "shift")}, ${n * 4} hrs</b><span class="muted">Dashed tags on the calendar. Each week gets you to about ${P.target} hrs.</span>
+      wk = `<div class="plan ask"><div><b>My usual schedule</b><span class="muted">Pick the days and times you usually work. Change them anytime.</span></div>${prefsForm(emp, S.prefsThen || "plan")}</div>`;
+    } else if (S.preview) { const P = S.preview, n = P.plan.length;
+      wk = `<div class="plan"><div><b>Here's your plan for ${cycleLabel(P.c)}: ${plural(n, "shift")}, ${n * 4} hrs</b><span class="muted">Dashed tags on the calendar. Each week gets you to about ${P.target} hrs.</span>
         <span class="muted tiny">Using: ${esc(prefsText(prefsOf(emp)))} · <button class="linkbtn" data-act="editprefs">Change</button></span>
         <ul>${P.weeks.map((w) => `<li><b>${fmt(w.from, { month: "short", day: "numeric" })}–${fmt(w.to, { day: "numeric" })}:</b> ${plural(w.n, "shift")} · ${hrsTxt(w.before)} → ${hrsTxt(w.before + w.n * 4)} hrs</li>`).join("")}</ul></div>
         <div class="rowact" style="margin:0"><button class="btn quiet" data-act="cancelplan">Not now</button><button class="btn gold" data-act="bookplan">Book all ${n}</button></div></div>`;
-    } else wk = monthHeader(emp, mk, hrs, last);
+    } else wk = cycleHeader(emp);
   }
   return `<div class="grid2"><div><div class="calhead"><button class="iconbtn" data-act="month" data-d="-1" aria-label="Previous month">‹</button><h2>${monthName(mk)}</h2><button class="iconbtn" data-act="month" data-d="1" aria-label="Next month">›</button>
 </div>${wk}
     <div class="dow">${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((x) => `<div>${x}</div>`).join("")}</div><div class="cal">${cal}</div>
-    <p class="muted" style="font-size:14px;margin-top:10px">Colored tags = your shifts. ${emp ? esc(windowNote(emp, activeSignupMonth() + "-01") || `${monthWord(activeSignupMonth() + "-01")} sign-up is open for you until ${shortDay(signupWindow(activeSignupMonth()).close)}`) + "." : ""}</p></div>
+    <p class="muted" style="font-size:14px;margin-top:10px">Colored tags = your shifts. ${emp ? esc(windowNote(emp, activeCycle()) || `${cycleLabel(activeCycle())} sign-up is open for you until ${shortDay(signupWindow(activeCycle()).close)}`) + "." : ""}</p></div>
     <aside class="card day" id="day">${dayPanel(emp)}</aside></div>`;
 }
 /* buttons for one slot: take / drop / waitlist / why not */
@@ -990,9 +1010,9 @@ function hrCoverage() {
   for (const d of days) for (const t of teams) for (let b = 0; b < 6; b++) { const p = inTeam(d, b, t.id); if (p.length && !p.some((s) => leadOf(empById(s.employeeId)))) noLead++; }
   const waiting = S.waitlist.filter((w) => w.date >= ws && w.date <= addDays(ws, 6)).length;
   const pub = isLocked(ws);
-  const sm = activeSignupMonth(), sw = signupWindow(sm);
+  const sm = activeCycle(), sw = signupWindow(sm);
   let h = hrToday(ws, pub) + `<div class="sec-title" style="margin-top:22px"><h2>Coverage</h2>${hrWeekNav()}</div>
-    <p class="muted" style="margin:-4px 0 12px;font-size:13.5px">${pub ? `<span class="badge good">Published</span> Week of ${fmt(ws, { month: "short", day: "numeric" })} is final. <button class="linkbtn" data-act="unpublish" data-w="${ws}">Reopen week</button>` : `<span class="badge">Not published</span> Week of ${fmt(ws, { month: "short", day: "numeric" })}.`} · ${monthName(sm)} sign-up ${TODAY > sw.close ? "has closed" : "closes " + short(sw.close)}.</p><div class="cards">
+    <p class="muted" style="margin:-4px 0 12px;font-size:13.5px">${pub ? `<span class="badge good">Published</span> Week of ${fmt(ws, { month: "short", day: "numeric" })} is final. <button class="linkbtn" data-act="unpublish" data-w="${ws}">Reopen week</button>` : `<span class="badge">Not published</span> Week of ${fmt(ws, { month: "short", day: "numeric" })}.`} · ${cycleLabel(sm)} sign-up ${TODAY > sw.close ? "has closed" : "closes " + short(sw.close)}.</p><div class="cards">
     <div class="card kpi"><div class="v">${need ? Math.round((have / need) * 100) : 0}%</div><div class="k">of needed shifts filled (${have}/${need})</div></div>
     <div class="card kpi${need - have ? " warn" : ""}"><div class="v">${need - have}</div><div class="k">open DSP slots this week${waiting ? ` · ${waiting} on waitlists` : ""}</div></div>
     <div class="card kpi${under ? " warn" : ""}"><div class="v">${under}</div><div class="k">DSPs under their weekly target</div></div>
@@ -1074,7 +1094,7 @@ const promoReady = () => S.employees.filter((e) => { const d = e.hireDate && (pa
 function hrToday(ws, pub) {
   const approve = (S.offers || []).filter((o) => o.status === "claimed" && signupById(o.signupId) && startsAt(signupById(o.signupId)).getTime() > Date.now());
   const calls = (S.callouts || []).filter((c) => c.date >= TODAY && !c.filledBy);
-  const nSoon = sumOpen(openSoon()), ready = promoReady(), sw = signupWindow(activeSignupMonth());
+  const nSoon = sumOpen(openSoon()), ready = promoReady(), sw = signupWindow(activeCycle());
   const noLogin = S.employees.filter((e) => e.active !== false && !e.userId && e.email).length;
   const rows = [];
   const row = (tone, title, sub, btn, extra = "") => rows.push(`<li class="${tone}"><div><b>${title}</b>${sub ? `<span class="muted">${sub}</span>` : ""}</div>${btn}${extra}</li>`);
@@ -1088,7 +1108,7 @@ function hrToday(ws, pub) {
   if (calls.length) row("hot", `${plural(calls.length, "call-out")} need${calls.length === 1 ? "s" : ""} cover`, calls.slice(0, 2).map((c) => { const e = empById(c.employeeId); return `${esc(e ? e.name.split(" ")[0] : "A DSP")}: ${esc(slotText(c))}`; }).join(" · "), `<button class="btn sm" data-act="tempday2" data-date="${calls[0].date}">Find cover</button>`);
   if (approve.length) row("", `${plural(approve.length, "swap")} to approve`, "", "", `<div class="todo-sub">${swapRows(approve, (o) => `<button class="btn sm" data-act="approve" data-id="${o.id}">Approve</button><button class="linkbtn" data-act="decline" data-id="${o.id}">Decline</button>`)}</div>`);
   if (!pub && addDays(ws, 6) >= TODAY) row("", `Publish the week of ${fmt(ws, { month: "short", day: "numeric" })}`, "Locks new picks and emails every DSP their final schedule.", `<button class="btn sm" data-act="publish" data-w="${ws}">Publish &amp; email</button>`);
-  if (TODAY <= sw.close && (parse(sw.close) - parse(TODAY)) / 864e5 <= 7) row("", `${monthName(activeSignupMonth())} sign-up closes ${short(sw.close)}`, "After that, HR fills the gaps.", `<button class="btn quiet sm" data-act="hrsub" data-sub="temps">See open spots</button>`);
+  if (TODAY <= sw.close && (parse(sw.close) - parse(TODAY)) / 864e5 <= 7) row("", `${cycleLabel(activeCycle())} sign-up closes ${short(sw.close)}`, "After that, HR fills the gaps.", `<button class="btn quiet sm" data-act="hrsub" data-sub="temps">See open spots</button>`);
   if (ready.length) row("", `${plural(ready.length, "DSP I")} ready for DSP II`, "Past 6 months on the job.", `<button class="btn quiet sm" data-act="peoplef" data-f="promo">Review</button>`);
   if (noLogin) row("", `${plural(noLogin, "employee")} haven't logged in yet`, "Send them a sign-in invite.", `<button class="btn quiet sm" data-act="peoplef" data-f="nologin">Invite</button>`);
   return `<section class="card todo"><div class="sec-title" style="margin-bottom:6px"><h2>Today</h2><span class="muted" style="font-size:13px">${long(TODAY)}</span></div>
@@ -1130,7 +1150,7 @@ function hrPeople() {
   h += `<div class="tw"><table class="data"><thead><tr><th>Name</th><th>Level</th><th>Teams</th><th>Hours this week</th><th>Login</th><th></th></tr></thead><tbody>`;
   for (const e of list) {
     const hrs = weekHours(e.id, ws), tgt = e.weeklyTarget || 0, admin = S.admins && e.userId && S.admins.includes(e.userId);
-    h += `<tr${e.active === false ? ' style="opacity:.5"' : ""}><td><b>${esc(e.name || "Unnamed")}</b>${e.demo ? ' <span class="badge">demo</span>' : ""}${admin ? ' <span class="badge good">HR</span>' : ""}${hasPriority(e, activeSignupMonth()) ? ` <span class="badge gold" title="Picks ${esc(monthName(activeSignupMonth()))} shifts first: ${e.priorityMonth === activeSignupMonth() ? "merit award" : "first month"}">${e.priorityMonth === activeSignupMonth() ? "★ Merit" : "New"} · priority</span>` : ""}<br><span class="muted" style="font-size:12px">${esc(e.email)}${e.hasLicense ? " · license" : ""}${e.hasCna ? " · CNA" : ""}</span></td>
+    h += `<tr${e.active === false ? ' style="opacity:.5"' : ""}><td><b>${esc(e.name || "Unnamed")}</b>${e.demo ? ' <span class="badge">demo</span>' : ""}${admin ? ' <span class="badge good">HR</span>' : ""}${hasPriority(e, activeCycle()) ? ` <span class="badge gold" title="Picks ${esc(cycleLabel(activeCycle()))} shifts first: ${e.priorityMonth === activeCycle() ? "merit award" : "first month"}">${e.priorityMonth === activeCycle() ? "★ Merit" : "New"} · priority</span>` : ""}<br><span class="muted" style="font-size:12px">${esc(e.email)}${e.hasLicense ? " · license" : ""}${e.hasCna ? " · CNA" : ""}</span></td>
       <td>${esc(e.level)}</td><td>${e.teams.map((id) => { const t = teamById(id); return t ? `<span class="chip ${teamClass(t)}" style="margin:1px"><span class="dot tbg"></span>${esc(t.shortName)}</span>` : ""; }).join("") || '<span class="muted">none</span>'}</td>
       <td style="white-space:nowrap"><span class="minibar${hrs < tgt ? " low" : ""}"><span style="width:${Math.min(100, tgt ? (hrs / tgt) * 100 : 100)}%"></span></span><span class="mono">${hrsTxt(hrs)}/${tgt}</span></td>
       <td>${e.userId ? "Yes" : '<span class="muted">No</span>'}</td>
@@ -1147,7 +1167,7 @@ function empForm(e) {
     <label>Hire date<input name="hire" type="date" value="${esc(e.hireDate || TODAY)}"></label>
     <div class="wide"><span class="eyebrow">Teams</span><div class="checks">${activeTeams().map((t) => `<label><input type="checkbox" name="team" value="${t.id}" ${(e.teams || []).includes(t.id) ? "checked" : ""}> ${esc(t.shortName)}</label>`).join("")}</div></div>
     <div class="wide checks"><label><input type="checkbox" name="license" ${e.hasLicense ? "checked" : ""}> Driver's license</label><label><input type="checkbox" name="cna" ${e.hasCna ? "checked" : ""}> CNA</label><label><input type="checkbox" name="active" ${e.active !== false ? "checked" : ""}> Active</label></div>
-    ${e.id ? `<div class="wide checks"><label><input type="checkbox" name="merit" ${e.priorityMonth === activeSignupMonth() ? "checked" : ""}> Merit award: priority sign-up for ${monthName(activeSignupMonth())}</label></div>` : ""}
+    ${e.id ? `<div class="wide checks"><label><input type="checkbox" name="merit" ${e.priorityMonth === activeCycle() ? "checked" : ""}> Merit award: priority sign-up for ${cycleLabel(activeCycle())}</label></div>` : ""}
     <div class="wide rowact" style="margin:0"><button type="button" class="btn quiet" data-act="cancelemp">Cancel</button><button class="btn">${e.id ? "Save" : "Add employee"}</button></div></form>`;
 }
 function hrResidents() {
@@ -1216,8 +1236,8 @@ function hrSettings() {
         <button class="linkbtn" data-act="privdone">I've saved it</button></div>`
         : `<button class="btn ${key ? "quiet" : ""}" data-act="vapid">${key ? "Replace alert keys" : "Create alert keys"}</button>${key ? `<p class="muted note">Replacing keys means everyone has to turn alerts on again.</p>` : ""}`}</section>
     <section class="card"><span class="eyebrow">Unfilled shift alerts</span><p style="margin:6px 0 0;font-size:15px">Every morning at 7 AM, everyone with HR access gets an email (and a phone alert, if they turned alerts on) listing the spots still open in the next 3 days, by house and cluster. The live numbers are always under <button class="linkbtn" data-act="hrsub" data-sub="temps">Temps needed</button>.</p></section>
-    <section class="card"><span class="eyebrow">Sign-up calendar · ${monthName(activeSignupMonth())}</span><p style="margin:6px 0 10px;font-size:15px">Each month's schedule opens in the month before by rank: Lead DSPs the 2nd week, DSP IIs a week later, DSP Is a week after that. Sign-up closes the Sunday before the last week, so HR has that week to fill gaps. HR can assign anyone at any time.</p>${windowTimeline(activeSignupMonth(), null)}</section>
-    <section class="card"><span class="eyebrow">Publishing</span><p style="margin:6px 0 0;font-size:15px">Publish each week from <button class="linkbtn" data-act="hrsub" data-sub="coverage">Coverage</button>. DSPs can cancel only 3 or more days ahead, and only when someone is on the waitlist. Publishing locks new picks and emails every DSP their final schedule.</p></section>
+    <section class="card"><span class="eyebrow">Sign-up calendar · ${cycleLabel(activeCycle())}</span><p style="margin:6px 0 10px;font-size:15px">The schedule runs in 2-week cycles. Sign-up opens 2 weeks ahead, one group a day: new hires and merit winners, then Lead DSPs, DSP IIs, DSP Is. It closes the Thursday before the cycle starts, so HR has 4 days to fill gaps. DSPs with a usual schedule are booked automatically. HR can assign anyone at any time.</p>${windowTimeline(activeCycle(), null)}</section>
+    <section class="card"><span class="eyebrow">Publishing</span><p style="margin:6px 0 0;font-size:15px">Publish each week from <button class="linkbtn" data-act="hrsub" data-sub="coverage">Coverage</button>. DSPs can cancel only 3 or more days ahead. Inside 3 days they're told to contact HR. Publishing locks new picks and emails every DSP their final schedule.</p></section>
     <section class="card"><span class="eyebrow">Demo data</span><p style="margin:6px 0 12px;font-size:14px">${demo} demo DSPs (Sally Thompson and team), ${S.residents.filter((r) => r.demo).length} demo residents and their shifts are loaded for presentations.</p>
       ${demo || S.residents.some((r) => r.demo) ? `<button class="btn danger" data-act="wipedemo">Remove demo data</button>` : ""}${B.mode === "preview" ? ` <button class="btn quiet" data-act="resetdemo">Reset preview</button>` : ""}</section></div>`;
 }
@@ -1276,7 +1296,7 @@ const actions = {
   month: (d) => { let m = S.m + +d.d, y = S.y; if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; } S.y = y; S.m = m; const f = `${y}-${pad(m + 1)}-01`; S.sel = monthKey(TODAY) === monthKey(f) ? TODAY : f; refresh(); },
   clusters: () => { S.showClusters = !S.showClusters; render(); },
   teaminfo: (d) => { S.teamOpen = S.teamOpen === +d.team ? null : +d.team; render(); },
-  fillmonth: (d) => { const [y, mo] = d.m.split("-").map(Number); S.y = y; S.m = mo - 1; S.sel = `${d.m}-01` < TODAY ? TODAY : `${d.m}-01`; S.tab = "schedule"; syncHash(); refresh(); actions.autofill(); },
+  fillmonth: () => actions.fillcycle(),
   printmonth: () => {
     const emp = myEmp(), mk = `${S.y}-${pad(S.m + 1)}`, list = S.signups.filter((x) => x.employeeId === emp.id && x.date.slice(0, 7) === mk).sort((a, b) => (a.date + a.block < b.date + b.block ? -1 : 1));
     const rows = list.map((x) => { const t = teamById(x.teamId); return `<tr><td>${esc(fmt(x.date, { weekday: "long", month: "short", day: "numeric" }))}</td><td>${BLOCKS[x.block].label}</td><td>${esc(t ? t.shortName : "")}</td><td>${esc(placeOf(x) || "")}</td></tr>`; }).join("");
@@ -1309,7 +1329,7 @@ const actions = {
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" })); a.download = `magnolia-hours-${ws}.csv`; a.click();
   },
   allblocks: () => { S.allBlocks = !S.allBlocks; render(); },
-  day: (d) => { S.sel = d.date; S.open = ""; if (S.preview && d.date.slice(0, 7) !== S.preview.mk) S.preview = null; render(); const dp = $("day"); if (dp) { dp.classList.remove("enter"); void dp.offsetWidth; dp.classList.add("enter"); } if (matchMedia("(max-width: 880px)").matches) $("day").scrollIntoView({ behavior: "smooth", block: "start" }); },
+  day: (d) => { S.sel = d.date; S.open = ""; render(); const dp = $("day"); if (dp) { dp.classList.remove("enter"); void dp.offsetWidth; dp.classList.add("enter"); } if (matchMedia("(max-width: 880px)").matches) $("day").scrollIntoView({ behavior: "smooth", block: "start" }); },
   openday: (d) => goDay(d.date),
   openunits: (d) => { S.open = S.open === d.key ? "" : d.key; S.pick = ""; render(); },
   pickunit: (d) => { S.pick = d.k; render(); },
@@ -1402,20 +1422,23 @@ const actions = {
   decline: (d) => act(() => B.decideOffer(+d.id, false), "Swap declined. The shift is back up for grabs."),
   deltimeoff: (d) => act(() => B.removeTimeOff(+d.id), "Removed."),
   promote: (d) => { const e = empById(d.id); if (e && confirm(`Promote ${d.name} to DSP II?`)) act(() => B.hrSaveEmployee({ ...e, level: "DSP II" }), `${d.name} is now a DSP II.`); },
-  autofill: () => {
-    const emp = myEmp(), mk = `${S.y}-${pad(S.m + 1)}`;
+  fillcycle: () => {
+    const emp = myEmp(), c = activeCycle();
+    S.tab = "schedule"; const d = parse(c < TODAY ? TODAY : c); S.y = d.getFullYear(); S.m = d.getMonth(); syncHash();
     if (!prefsOf(emp)) { S.askPrefs = true; S.prefsThen = "plan"; S.preview = null; return render(); }
     S.askPrefs = false;
-    const P = monthPlan(emp, mk);
-    if (!P.plan.length) { S.preview = null; render(); return toast(`No open shifts match your preferences in ${monthName(mk).split(" ")[0]}. Sign-up may not be open yet, or you're already at your hours.`); }
+    const P = cyclePlan(emp, c);
+    if (!P.plan.length) { S.preview = null; render(); return toast(`No open shifts match your usual schedule for ${cycleLabel(c)}. You may be at your hours, or pick shifts on the calendar.`); }
     S.preview = P; render();
   },
+  autofill: () => actions.fillcycle(),
+  usual: () => { S.tab = "schedule"; syncHash(); S.askPrefs = true; S.prefsThen = "sched"; S.preview = null; render(); window.scrollTo({ top: 0, behavior: "smooth" }); },
   editprefs: () => { S.askPrefs = true; S.prefsThen = "sched"; S.preview = null; render(); },
   cancelplan: () => { S.preview = null; S.askPrefs = false; render(); },
   bookplan: () => {
     const P = S.preview; if (!P) return; S.preview = null; let ok = 0;
     act(async () => { for (const x of P.plan) { try { await B.take({ date: x.d, block: x.b, teamId: x.t.id, homeId: x.pick.homeId, clusterNo: x.pick.clusterNo }); ok++; } catch (_) {} } }, "Booking…")
-      .then(() => toast(ok === P.plan.length ? `Done! You're booked for ${plural(ok, "shift")} (${ok * 4} hours) in ${monthName(P.mk).split(" ")[0]}.` : `Booked ${ok} of ${P.plan.length} shifts. Someone else took the rest first, so pick those on the calendar.`));
+      .then(() => toast(ok === P.plan.length ? `Done! You're booked for ${plural(ok, "shift")} (${ok * 4} hours), ${cycleLabel(P.c)}.` : `Booked ${ok} of ${P.plan.length} shifts. Someone else took the rest first, so pick those on the calendar.`));
   },
   booktemp: (d) => { const sl = slotFrom(d); S.tempHist = null; act(() => B.setTemps(sl, tempN(sl) + 1), `Temp booked${placeOf(sl) ? " for " + placeOf(sl) : ""}.`); },
   bookrow: (d) => {
@@ -1486,7 +1509,7 @@ document.addEventListener("submit", (ev) => {
   if (kind === "emp") {
     const emp = { id: fd.get("id") || null, name: String(fd.get("name")).trim(), level: fd.get("level"), weeklyTarget: +fd.get("target") || 0, hireDate: fd.get("hire"),
       teams: fd.getAll("team").map(Number), hasLicense: !!fd.get("license"), hasCna: !!fd.get("cna"), active: !!fd.get("active") };
-    const old = emp.id && empById(emp.id), m = activeSignupMonth(), merit = !!fd.get("merit");
+    const old = emp.id && empById(emp.id), m = activeCycle(), merit = !!fd.get("merit");
     const meritChanged = old && merit !== (old.priorityMonth === m);
     act(async () => { await B.hrSaveEmployee({ ...emp, priorityMonth: old ? old.priorityMonth : null }); if (meritChanged) await B.hrSetPriority(emp.id, merit ? m : ""); S.editEmp = null; }, emp.id ? "Employee saved." : "Employee added.");
   }
@@ -1495,11 +1518,12 @@ document.addEventListener("submit", (ev) => {
     act(async () => { await B.hrFixTime(+fd.get("id"), inAt, out, String(fd.get("note")).trim()); S.fixTime = null; }, "Time fixed. The reason is saved with it.");
   }
   if (kind === "prefs") {
-    const prefs = { days: fd.getAll("day").map(Number), blocks: fd.getAll("blk").map(Number), maxPerDay: +fd.get("max") || 8 };
+    const old = prefsOf(myEmp()) || {}, prefs = { days: fd.getAll("day").map(Number), blocks: fd.getAll("blk").map(Number), maxPerDay: +fd.get("max") || 8, auto: !!fd.get("auto"), autoDone: old.autoDone || null };
     if (!prefs.days.length || !prefs.blocks.length) return toast("Pick at least one day and one time.");
     const emp = myEmp(); emp.prefs = prefs;   // show it right away; the save below confirms
-    if (f.dataset.then === "plan") { act(() => B.updateMe({ prefs }), "Preferences saved.").then(() => actions.autofill()); }
-    else if (f.dataset.then === "sched") { S.askPrefs = false; act(() => B.updateMe({ prefs }), "Days and times saved. Tap Fill my month for me when you're ready."); }
+    try { localStorage.setItem("magnolia-prefs", JSON.stringify(prefs)); } catch (_) {}
+    if (f.dataset.then === "plan" && !prefs.auto) { act(() => B.updateMe({ prefs }), "Saved.").then(() => actions.fillcycle()); }
+    else if (f.dataset.then) { S.askPrefs = false; act(() => B.updateMe({ prefs }), prefs.auto ? "Saved. Your usual schedule books itself every 2 weeks." : "Saved. Tap Book my 2 weeks when you're ready."); }
     else act(() => B.updateMe({ prefs }), "Preferences saved.");
   }
   if (kind === "timeoff") { const day = String(fd.get("day")); if (day) act(() => B.addTimeOff(day, String(fd.get("note") || "").trim().slice(0, 120)), `${short(day)} marked as a day you can't work.`); }

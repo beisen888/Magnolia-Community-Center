@@ -1320,3 +1320,70 @@ begin
   return r;
 end $$;
 grant execute on function public.clock_in(double precision, double precision, double precision, text) to authenticated;
+
+-- =====================================================================================
+-- v3.0: 2-week sign-up cycles (safe to re-run). Cycles run Monday to Sunday, counted from Mon Nov 30, 2026.
+-- Sign-up for a cycle opens 2 weeks before it starts, one group a day: Priority (new hires and merit winners),
+-- Lead DSPs, DSP IIs, DSP Is. It closes the Thursday before the cycle starts. Same rule as signupWindow() in data.js.
+-- priority_month now holds the cycle's Monday (YYYY-MM-DD) for merit awards.
+-- =====================================================================================
+create or replace function public.cycle_of(p_date date) returns date
+language sql immutable as $$
+  select date '2026-11-30' + 14 * floor((p_date - date '2026-11-30') / 14.0)::int
+$$;
+create or replace function public.signup_window(p_date date)
+returns table (lead date, ii date, i date, closes date)
+language sql immutable as $$
+  select c - 13, c - 12, c - 11, c - 4 from (select public.cycle_of(p_date) as c) x
+$$;
+create or replace function public.sign_rank(p_level text, p_hire date, p_priority text, p_date date) returns text
+language sql stable as $$
+  select case when p_priority = to_char(public.cycle_of(p_date), 'YYYY-MM-DD')
+                or (p_hire is not null and p_hire >= public.cycle_of(p_date) - 30) then 'Priority' else p_level end
+$$;
+create or replace function public.pick_open(p_level text, p_date date) returns boolean
+language sql stable as $$
+  select public.org_today() between (case p_level when 'Priority' then w.lead - 1 when 'Lead DSP' then w.lead when 'DSP II' then w.ii else w.i end) and w.closes
+  from public.signup_window(p_date) w
+$$;
+create or replace function public.pick_opened(p_level text, p_date date) returns boolean
+language sql stable as $$
+  select public.org_today() >= (case p_level when 'Priority' then w.lead - 1 when 'Lead DSP' then w.lead when 'DSP II' then w.ii else w.i end)
+  from public.signup_window(p_date) w
+$$;
+grant execute on function public.cycle_of(date) to authenticated;
+
+-- sign-up nudges per cycle: the day before your group opens, and 3 days before close if under 2 weeks' hours
+create or replace function public.signup_nudges(p_today date)
+returns table (user_id uuid, email text, name text, reminders boolean, kind text, month date, opens date, closes date, booked int, target int)
+language sql stable security definer set search_path = public as $$
+  with m as (
+    select public.cycle_of(p_today) + 14 * k as month from generate_series(0, 2) k
+  ), base as (
+    select emp.id as emp_id, emp.user_id as uid, emp.name as nm, coalesce(emp.weekly_target, 40) as tgt, m.month as mon,
+           public.sign_rank(emp.level, emp.hire_date, emp.priority_month, m.month) as rk, w.lead, w.ii, w.i, w.closes as cl
+    from public.employees emp cross join m cross join lateral public.signup_window(m.month) w
+    where emp.active and emp.user_id is not null
+  ), x as (
+    select base.*,
+           case rk when 'Priority' then lead - 1 when 'Lead DSP' then lead when 'DSP II' then ii else i end as my_open,
+           (select count(*) * 4 from public.dsp_signups s where s.employee_id = base.emp_id
+              and s.shift_date >= base.mon and s.shift_date <= base.mon + 13)::int as hrs
+    from base
+  )
+  select x.uid, u.email::text, x.nm, coalesce(p.reminders, false), k.kind, x.mon, x.my_open, x.cl, x.hrs, x.tgt
+  from x
+  join auth.users u on u.id = x.uid
+  left join public.profiles p on p.id = x.uid
+  cross join lateral (
+    select 'opens'::text as kind where x.my_open = p_today + 1
+    union all
+    select 'closes' where x.cl = p_today + 3 and x.hrs < x.tgt * 2
+  ) k
+$$;
+revoke execute on function public.signup_nudges(date) from public, anon, authenticated;
+do $$ begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    grant execute on function public.signup_nudges(date) to service_role;
+  end if;
+end $$;
