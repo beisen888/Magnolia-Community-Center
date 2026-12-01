@@ -6,7 +6,7 @@ self.addEventListener("push", (event) => {
   let d = {};
   try { d = event.data ? event.data.json() : {}; } catch (_) { d = { body: event.data && event.data.text() }; }
   event.waitUntil(self.registration.showNotification(d.title || "Magnolia schedule", {
-    body: d.body || "", icon: "/icon.svg", badge: "/icon.svg", tag: d.tag || undefined, data: { url: d.url || "/#home" },
+    body: d.body || "", icon: "/icon-192.png", tag: d.tag || undefined, data: { url: d.url || "/#home" },
   }));
 });
 
