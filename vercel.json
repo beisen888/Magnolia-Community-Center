@@ -32,6 +32,9 @@
     },
     "api/ask.js": {
       "includeFiles": "{config.js,help.js}"
+    },
+    "api/handoff.js": {
+      "includeFiles": "config.js"
     }
   },
   "crons": [

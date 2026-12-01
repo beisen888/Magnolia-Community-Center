@@ -44,12 +44,20 @@
 <dialog id="signin">
   <form id="signin-form" method="dialog">
     <h2>Sign in</h2>
-    <p>Enter your work or personal email and we'll send a one-tap sign-in link. No password.</p>
-    <label for="email">Email</label>
-    <input id="email" type="email" autocomplete="email" required placeholder="you@example.com">
+    <div id="signin-step1">
+      <p>Enter your email and we'll send you a sign-in link. No password.</p>
+      <label for="email">Email</label>
+      <input id="email" type="email" autocomplete="email" placeholder="you@example.com">
+    </div>
+    <div id="signin-step2" hidden>
+      <p>We emailed a sign-in link to <b id="signin-to"></b>.</p>
+      <ol class="steps signsteps"><li>Open the email and tap <b>Sign in</b>.</li><li>Come back to this app. You'll be signed in automatically.</li></ol>
+      <p class="waiting"><span class="dotpulse" aria-hidden="true"></span> Waiting for you to tap the link…</p>
+      <p class="muted tiny" style="margin-top:8px">No email? Check spam, or <button type="button" class="linkbtn" id="signin-back">send it again</button>.</p>
+    </div>
     <div class="row">
       <button type="button" class="btn quiet lg" id="signin-cancel">Cancel</button>
-      <button type="submit" class="btn lg" id="signin-send">Send link</button>
+      <button type="submit" class="btn lg" id="signin-send">Send code</button>
     </div>
   </form>
 </dialog>

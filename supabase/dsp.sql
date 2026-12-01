@@ -1421,3 +1421,14 @@ create policy "join waitlist" on public.dsp_waitlist for insert to authenticated
       and team_id = any (e.teams)
       and (not t.needs_license or e.has_license)
   ));
+
+-- =====================================================================================
+-- v3.2: sign-in handoff for the home-screen app (see api/handoff.js). Server only; codes live 15 minutes.
+-- =====================================================================================
+create table if not exists public.signin_handoff (
+  code          text primary key check (char_length(code) between 32 and 64),
+  refresh_token text not null,
+  created_at    timestamptz not null default now()
+);
+alter table public.signin_handoff enable row level security;   -- no policies: only the server key can read or write
+revoke all on public.signin_handoff from anon, authenticated;

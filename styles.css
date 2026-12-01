@@ -889,3 +889,10 @@ html.bigtext body{zoom:1.15}
 .cwtop b{font-family:var(--f-display);font-size:24px;color:var(--accent)}
 .cyweek .mbar{height:12px;margin:6px 0 0}
 .cyweek.done .cwtop span:last-child{color:var(--accent);font-weight:700}
+
+
+.signsteps{margin:8px 0 10px;padding-left:22px;font-size:16px;line-height:1.5}
+.waiting{display:flex;align-items:center;gap:10px;font-size:15px;color:var(--muted);margin:8px 0 0}
+.dotpulse{width:12px;height:12px;border-radius:50%;background:var(--accent);animation:dp 1.1s ease-in-out infinite}
+@keyframes dp{0%,100%{opacity:.25;transform:scale(.8)}50%{opacity:1;transform:scale(1.15)}}
+@media (prefers-reduced-motion:reduce){.dotpulse{animation:none}}

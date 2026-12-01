@@ -240,13 +240,21 @@ function toast(msg) {
   t.textContent = msg; t.hidden = false; t.classList.remove("show"); void t.offsetWidth; t.classList.add("show");
   clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 4500);
 }
-function openSignIn() { const d = $("signin"); d.showModal ? d.showModal() : d.setAttribute("open", ""); setTimeout(() => $("email").focus(), 30); }
+function signinStep(n) {
+  $("signin-step1").hidden = n !== 1; $("signin-step2").hidden = n !== 2;
+  $("signin-send").hidden = n !== 1; $("signin-cancel").textContent = n === 1 ? "Cancel" : "Close";
+  if (n === 1) setTimeout(() => $("email").focus(), 30);
+}
+function openSignIn() { const d = $("signin"); d.showModal ? d.showModal() : d.setAttribute("open", ""); signinStep(1); }
 $("signin-cancel").onclick = () => $("signin").close();
+$("signin-back").onclick = () => signinStep(1);
 $("signin-form").addEventListener("submit", async (e) => {
-  e.preventDefault(); const email = $("email").value.trim(); if (!email) return;
+  e.preventDefault(); const email = $("email").value.trim(); if (!email) return toast("Type your email first.");
   $("signin-send").disabled = true;
-  try { await B.signIn(email); $("signin").close(); toast(`Check ${email} for your sign-in link.`); }
-  catch (err) { toast((err && err.friendly) || "Couldn't send the link."); }
+  try {
+    await B.signIn(email); $("signin-to").textContent = email; signinStep(2);
+    B.waitForHandoff && B.waitForHandoff(() => { $("signin").open && $("signin").close(); toast("You're signed in."); });
+  } catch (err) { toast((err && err.friendly) || "Couldn't send the link."); }
   $("signin-send").disabled = false;
 });
 const applyTheme = (t) => (t ? (document.documentElement.dataset.theme = t) : delete document.documentElement.dataset.theme);
@@ -329,6 +337,7 @@ function render() {
   document.title = `${CFG.appName} · ${CFG.orgName}`;
   renderWho(); renderTabs(); renderNotice();
   const v = $("view");
+  if (B && B.handedOff) { v.innerHTML = `<section class="card hero handed"><div><span class="eyebrow">${esc(CFG.orgName)}</span><h2>You're signed in ✓</h2><p>Go back to the <b>My Magnolia</b> app on your home screen. It's ready for you.</p><p class="muted tiny">You can close this tab.</p></div></section>`; $("footer").textContent = ""; return; }
   if (B && B.mode === "live" && !S.me) { v.innerHTML = signedOut(); $("footer").textContent = ""; return; }
   if (!S.loaded) { v.innerHTML = `<div class="empty">Loading the schedule…</div>`; return; }
   const views = { home: viewHome, clock: viewClock, schedule: viewSchedule, teams: viewTeams, quiz: viewQuiz, hr: viewHR, profile: viewProfile };

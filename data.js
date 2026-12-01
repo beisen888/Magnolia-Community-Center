@@ -499,7 +499,7 @@ function previewBackend(cfg) {
     async removePush() { st.pushOn = false; done(); },
     async testPush() { return { preview: true }; },
     async hasAdmin() { return true; }, async claimAdmin() { return false; },
-    async signIn() {}, async signOut() {}, async accessToken() { return ""; },
+    async signIn() {}, async verifyCode() {}, async signOut() {}, async accessToken() { return ""; },
     resetDemo() { st = seed(); done(); },
   };
 }
@@ -508,6 +508,30 @@ function previewBackend(cfg) {
 async function supabaseBackend(cfg) {
   const { createClient } = await import(SUPABASE_CDN);
   const sb = createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+  /* sign-in handoff (iPhone home-screen app ↔ Safari): see api/handoff.js */
+  const HANDOFF_KEY = "magnolia-handoff";
+  const randomCode = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(24)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const pendingHandoff = () => { try { const p = JSON.parse(localStorage.getItem(HANDOFF_KEY) || "null"); return p && Date.now() - p.t < 15 * 60 * 1000 ? p : null; } catch (_) { return null; } };
+  let handoffTimer = null;
+  const onVis = () => { if (document.visibilityState === "visible" && handoffTimer) { clearInterval(handoffTimer); handoffTimer = null; api.waitForHandoff(); } };
+  const stopHandoff = () => { clearInterval(handoffTimer); handoffTimer = null; document.removeEventListener("visibilitychange", onVis); };
+  /* this page was opened from a sign-in link meant for another app or device: pass the login over, then step aside */
+  async function handoffOut(session) {
+    const code = new URLSearchParams(location.search).get("handoff");
+    if (!code) return false;
+    history.replaceState(null, "", location.pathname + location.hash.replace(/^#(access_token|error).*$/, ""));
+    const mine = pendingHandoff();
+    if (mine && mine.code === code) { localStorage.removeItem(HANDOFF_KEY); return false; }   // same browser: just stay signed in
+    if (!session) return false;
+    try {
+      const r = await fetch("/api/handoff", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ code, refresh_token: session.refresh_token }) });
+      if (!r.ok) return false;
+    } catch (_) { return false; }
+    // forget this copy of the login without ending it, so the app keeps it
+    sb.auth.stopAutoRefresh();
+    Object.keys(localStorage).filter((k) => /^sb-.*-auth-token/.test(k)).forEach((k) => localStorage.removeItem(k));
+    return true;
+  }
   let me = null, notify = () => {}, timer = null, channel = null;
   const ping = () => { clearTimeout(timer); timer = setTimeout(() => notify(), 150); };
   const fail = (error) => {
@@ -546,12 +570,14 @@ async function supabaseBackend(cfg) {
   const rpc = async (fn, args) => { const { data, error } = await sb.rpc(fn, args); if (error) throw fail(error); return data; };
   const run = async (q) => { const { data, error } = await q; if (error) throw fail(error); ping(); return data; };
 
-  return {
+  const api = {
     mode: "live",
     async init(onChange) {
       notify = onChange;
       const { data } = await sb.auth.getSession();
+      if (await handoffOut(data.session)) { me = null; this.handedOff = true; return; }
       await refreshMe(data.session);
+      if (!data.session && pendingHandoff()) this.waitForHandoff();
       sb.auth.onAuthStateChange((_e, session) => { setTimeout(async () => { await refreshMe(session); subscribe(); notify(); }, 0); });
       subscribe();
     },
@@ -702,9 +728,33 @@ async function supabaseBackend(cfg) {
       if (!r.ok) throw friendlyError(j.error || "Couldn't send a test alert.");
       return j;
     },
+    handedOff: false,
+    /* the app keeps asking the server for the session Safari (or another device) signed in with */
+    waitForHandoff(onDone) {
+      if (handoffTimer) return;
+      const tick = async () => {
+        const p = pendingHandoff(); if (!p) { stopHandoff(); return; }
+        try {
+          const r = await fetch(`/api/handoff?code=${p.code}`, { cache: "no-store" }); const j = await r.json();
+          if (j.refresh_token) {
+            stopHandoff(); localStorage.removeItem(HANDOFF_KEY);
+            const { error } = await sb.auth.refreshSession({ refresh_token: j.refresh_token });
+            if (!error && onDone) onDone();
+          }
+        } catch (_) {}
+      };
+      handoffTimer = setInterval(tick, 3000); tick();
+      document.addEventListener("visibilitychange", onVis);
+    },
     async signIn(email) {
-      const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } });
-      if (error) throw friendlyError(error.message);
+      const p = pendingHandoff() || { code: randomCode(), t: Date.now() };
+      localStorage.setItem(HANDOFF_KEY, JSON.stringify({ code: p.code, t: Date.now() }));
+      const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: `${location.origin}/?handoff=${p.code}` } });
+      if (error) throw friendlyError(/rate|seconds/i.test(error.message) ? "Too many tries. Wait a minute, then try again." : error.message);
+    },
+    async verifyCode(email, token) {
+      const { error } = await sb.auth.verifyOtp({ email, token, type: "email" });
+      if (error) throw friendlyError(/expired|invalid/i.test(error.message) ? "That code didn't work or has expired. Tap try again to get a new one." : error.message);
     },
     async signOut() { await sb.auth.signOut(); me = null; notify(); },
     async accessToken() { const { data } = await sb.auth.getSession(); return data.session ? data.session.access_token : ""; },
@@ -714,6 +764,7 @@ async function supabaseBackend(cfg) {
       const { data } = await sb.auth.getSession(); await refreshMe(data.session); notify(); return !!ok;
     },
   };
+  return api;
 }
 
 function isoDate(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
