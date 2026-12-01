@@ -381,6 +381,17 @@ function groupHtml(g, compact) {
 }
 
 /* ---------- HOME ---------- */
+/* My week: one clear row per day, back-to-back shifts joined into one time range */
+function weekList(mine, ws) {
+  return `<ul class="wlist">${[0, 1, 2, 3, 4, 5, 6].map((i) => {
+    const d = addDays(ws, i), ss = mine.filter((s) => s.date === d).sort((x, y) => x.block - y.block), runs = [];
+    for (const s of ss) { const r = runs[runs.length - 1];
+      if (r && r.end === s.block && r.teamId === s.teamId && placeOf(r.s) === placeOf(s)) r.end = s.block + 1; else runs.push({ s, teamId: s.teamId, start: s.block, end: s.block + 1 }); }
+    const rows = runs.map((r) => { const t = teamById(r.teamId), p = placeOf(r.s);
+      return `<span class="wshift ${teamClass(t)}"><b>${clock(BLOCKS[r.start].start * 60)}–${clock(BLOCKS[r.end - 1].end * 60)}</b><span>${esc(t ? t.shortName : "")}${p ? " · " + esc(p) : ""}</span></span>`; }).join("");
+    return `<li><button class="wday${d === TODAY ? " today" : ""}${d < TODAY ? " past" : ""}" data-act="openday" data-date="${d}"><span class="wd">${fmt(d, { weekday: "short" })}<small>${fmt(d, { month: "short", day: "numeric" })}</small></span><span class="wsh">${rows || `<span class="off">Off</span>`}</span></button></li>`;
+  }).join("")}</ul>`;
+}
 function viewHome() {
   const emp = myEmp();
   if (!emp) return `<div class="empty"><h3>Setting up your profile…</h3>Refresh in a moment.</div>`;
@@ -405,8 +416,7 @@ function viewHome() {
   h += `<section class="card week"><div class="sec-title"><h3>Week of ${fmt(ws, { month: "short", day: "numeric" })} – ${fmt(we, { month: "short", day: "numeric" })}</h3>
     <div class="weeknav"><button data-act="week" data-d="-7" aria-label="Previous week">‹</button><button class="linkbtn" data-act="week" data-d="0">This week</button><button data-act="week" data-d="7" aria-label="Next week">›</button></div></div>
     <div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap"><div class="bignum">${hrsTxt(hours)}<small> / ${target} hrs</small></div>${status}<span class="muted" style="font-size:14px;margin-left:auto">${plural(mine.length, "shift")}${isLocked(ws) ? " · final schedule" : ""}</span>${emp.teams.length ? `<button class="btn" data-act="tab" data-tab="schedule">${hours >= target ? "Add hours" : "Pick shifts"}</button>` : ""}</div>
-    <div class="days7">${[0, 1, 2, 3, 4, 5, 6].map((i) => { const d = addDays(ws, i), ss = mine.filter((s) => s.date === d);
-      return `<button class="d7${d === TODAY ? " today" : ""}" data-act="openday" data-date="${d}"><span class="dn">${fmt(d, { weekday: "short" })} ${parse(d).getDate()}</span>${ss.length ? ss.map((s) => { const t = teamById(s.teamId), p = placeOf(s); return `<span class="bar ${teamClass(t)}" title="${esc(t ? t.shortName : "")}${p ? " · " + esc(p) : ""}">${hShort(BLOCKS[s.block].start)}<span class="endt">–${hShort(BLOCKS[s.block].end)}</span>${p ? `<em>${esc(p.replace(/^Home\s*/i, "H").replace(/^Cluster\s*/i, "C"))}</em>` : ""}</span>`; }).join("") : `<span class="off">Off</span>`}</button>`; }).join("")}</div></section>`;
+    ${weekList(mine, ws)}</section>`;
   h += `</div><div class="stack">`;
   h += nextShift(emp) + swapsCard(emp) + waitCard(emp);
   h += `</div></div>`;
@@ -795,17 +805,7 @@ function viewTeams() {
   } else {
     h += `<section class="card quizcta"><h2 style="margin:0">Find your team</h2><p>Answer 6 quick questions and we'll suggest the team that fits you best.</p><button class="btn lg" data-act="tab" data-tab="quiz">Start the quiz</button></section>`;
   }
-  // today on campus: hour-by-hour clusters, only for my on-campus style teams
-  if (Object.keys(monthClusters(monthKey(TODAY))).length) for (const t of mine.filter((x) => x.staffing === "fixed")) {
-    const blks = [0, 1, 2, 3, 4, 5].filter((b) => t.needs[b] && !isNight(b));
-    if (!blks.length) continue;
-    const rots = blks.map((b) => rotation(t, b, TODAY));
-    h += `<section class="card" style="margin-top:16px"><div class="sec-title"><h2>${esc(t.shortName)} today</h2><span class="muted" style="font-size:14px">1 hour per cluster</span></div><div class="tw"><table class="grid ${teamClass(t)}"><thead><tr><th></th>${blks.map((b) => `<th>${BLOCKS[b].label}</th>`).join("")}</tr></thead><tbody>`;
-    for (let i = 0; i < 4; i++) h += `<tr><th>Hour ${i + 1}</th>${rots.map((r) => `<td><span class="muted tiny">${hShort(r[i].hour)}–${hShort(r[i].hour + 1)}</span><b>${r[i].cluster ? "Cluster " + r[i].cluster : "Open"}</b><small>${esc(r[i].activity)}</small></td>`).join("")}</tr>`;
-    h += `</tbody></table></div></section>`;
-  }
   if (rest.length) h += `<section class="card" style="margin-top:16px"><div class="sec-title"><h2 style="margin:0">${mine.length ? "Other teams" : "All teams"}</h2>${mine.length ? `<button class="linkbtn" data-act="tab" data-tab="quiz">Not sure? Take the quiz</button>` : ""}</div><div class="trows">${rest.map((t) => teamRow(emp, t, false)).join("")}</div></section>`;
-  h += S.showClusters ? outingClusters(monthKey(TODAY), false) + `<p><button class="linkbtn" data-act="clusters">Hide resident clusters</button></p>` : `<p style="margin-top:16px"><button class="btn ghost" data-act="clusters">See resident clusters</button></p>`;
   return h;
 }
 function outingClusters(month, hrView) {

@@ -840,3 +840,17 @@ html.bigtext body{zoom:1.15}
 .signup2 .opt .btn{align-self:flex-start;margin-top:auto}
 .signnote{margin:0 0 14px;font-size:15px}
 @media (max-width:600px){.signup2{grid-template-columns:1fr}}
+
+/* My week: day-by-day list */
+.wlist{list-style:none;margin:14px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.wday{width:100%;display:flex;gap:14px;align-items:center;text-align:left;background:var(--sunk,rgba(0,0,0,.03));border:1px solid var(--line);border-radius:12px;padding:10px 14px;font:inherit;color:inherit;cursor:pointer;min-height:56px}
+.wday.today{border:2px solid var(--accent);background:var(--card)}
+.wday.past{opacity:.6}
+.wd{width:64px;flex:none;font-weight:700;font-size:17px;display:flex;flex-direction:column;line-height:1.15}
+.wd small{font-weight:400;font-size:13px;color:var(--muted)}
+.wday.today .wd::after{content:"Today";font-size:11px;font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:.06em;margin-top:2px}
+.wsh{display:flex;flex-direction:column;gap:4px;flex:1}
+.wshift{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;border-left:4px solid var(--tc,var(--accent));padding-left:10px}
+.wshift b{font-size:16px}
+.wshift span{color:var(--muted);font-size:14px}
+.wsh .off{color:var(--muted);font-size:15px}
