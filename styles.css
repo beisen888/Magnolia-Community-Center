@@ -883,3 +883,9 @@ html.bigtext body{zoom:1.15}
 .wday.today{background:color-mix(in srgb,var(--accent) 6%,var(--surface))}
 .wshift b{color:var(--ink)}
 .wday:has(.off){background:transparent;border-style:dashed}
+
+.cyweeks{display:flex;flex-direction:column;gap:12px;margin:12px 0 2px}
+.cwtop{display:flex;justify-content:space-between;align-items:baseline;font-size:15.5px}
+.cwtop b{font-family:var(--f-display);font-size:24px;color:var(--accent)}
+.cyweek .mbar{height:12px;margin:6px 0 0}
+.cyweek.done .cwtop span:last-child{color:var(--accent);font-weight:700}

@@ -446,12 +446,12 @@ function openForMe(emp, ws, we) {
 function cycleHeader(emp) {
   const c = activeCycle(), w = signupWindow(c), lab = cycleLabel(c), goal = 2 * (emp.weeklyTarget || 40), P = prefsOf(emp);
   const mineIn = (a, z) => S.signups.filter((x) => x.employeeId === emp.id && x.date >= a && x.date <= z).length * 4;
-  const hrs = mineIn(c, addDays(c, 13)), pct = Math.min(100, (hrs / goal) * 100), opens = rankOpens(w, rankOf(emp, c));
+  const hrs = mineIn(c, addDays(c, 13)), opens = rankOpens(w, rankOf(emp, c));
   const open = TODAY >= opens && TODAY <= w.close;
+  const wt = emp.weeklyTarget || 40;
   let h = `<div class="cyclecard"><div class="cytop"><span class="eyebrow">Next 2 weeks · ${lab}</span><span>${hrs >= goal ? `<span class="badge good">All set ✓</span> ` : ""}<button class="linkbtn" data-act="printmonth">Print</button></span></div>
-    <div class="cyhrs"><b>${hrs}</b><span>of ${goal} hours booked</span></div>
-    <div class="mbar" role="img" aria-label="${hrs} of ${goal} hours"><i style="width:${pct}%"></i></div>
-    <div class="mweeks">${[c, addDays(c, 7)].map((ws) => `<span><b>${mineIn(ws, addDays(ws, 6))}h</b> week of ${fmt(ws, { month: "short", day: "numeric" })}</span>`).join("")}</div>
+    <div class="cyweeks">${[c, addDays(c, 7)].map((ws) => { const wh = mineIn(ws, addDays(ws, 6)), p = Math.min(100, (wh / wt) * 100);
+      return `<div class="cyweek${wh >= wt ? " done" : ""}"><div class="cwtop"><span>Week of ${fmt(ws, { month: "short", day: "numeric" })}</span><span><b>${wh}</b> / ${wt} hrs${wh >= wt ? " ✓" : ""}</span></div><div class="mbar" role="img" aria-label="${wh} of ${wt} hours"><i style="width:${p}%"></i></div></div>`; }).join("")}</div>
     <div class="usual"><div><b>My usual schedule</b><span>${P ? esc(prefsText(P)) : "Not set yet. Set it once and it books itself every 2 weeks."}</span>${P && P.auto ? `<em>✓ Books itself every 2 weeks</em>` : ""}</div><button class="btn ${P ? "quiet" : "gold"} sm" data-act="usual">${P ? "Change" : "Set it up"}</button></div>`;
   if (TODAY > w.close) h += `<p class="signnote">Sign-up for ${lab} has closed. Full shifts still take a waitlist.</p>`;
   else if (!open) h += `<p class="signnote">Sign-up opens for you on <b>${long(opens)}</b>.${P && P.auto ? " Your usual schedule books itself then." : ""}</p>`;
@@ -588,7 +588,7 @@ function signupBanner(emp) {
   if (TODAY < opens && (parse(opens) - parse(TODAY)) / 864e5 <= 7)
     return `<section class="card signup-banner"><div><b>Sign-up for ${lab} opens for you ${(parse(opens) - parse(TODAY)) / 864e5 === 1 ? "tomorrow" : "on " + long(opens)}.</b><span>${P && P.auto ? "Your usual schedule will book itself. Nothing to do." : "Save your usual days and times and it books itself."}</span></div>${P && P.auto ? "" : `<button class="btn" data-act="usual">Set my usual schedule</button>`}</section>`;
   if (TODAY >= opens && TODAY <= w.close)
-    return `<section class="card signup-banner open"><div><b>${booked ? `You're booked ${booked} of ${goal} hrs for ${lab}.` : `Sign-up for ${lab} is open.`}</b><span>Open until ${long(w.close)}.</span></div>${booked < goal ? `<button class="btn gold" data-act="fillcycle">${booked ? "Add hours" : "Book my 2 weeks"}</button>` : `<span class="badge good">All set ✓</span>`}</section>`;
+    return `<section class="card signup-banner open"><div><b>${booked ? `You're booked for ${lab}: ${booked} hrs so far.` : `Sign-up for ${lab} is open.`}</b><span>Open until ${long(w.close)}.</span></div>${booked < goal ? `<button class="btn gold" data-act="fillcycle">${booked ? "Add hours" : "Book my 2 weeks"}</button>` : `<span class="badge good">All set ✓</span>`}</section>`;
   return "";
 }
 function nextShift(emp) {

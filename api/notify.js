@@ -146,7 +146,7 @@ module.exports = async (req, res) => {
     const shortDay = (d) => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric", timeZone: "UTC" });
     const nudgeText = (n) => n.kind === "opens"
       ? { title: `Sign-up for ${cyc(n.month)} opens tomorrow`, body: `Your sign-up opens ${shortDay(n.opens)}. If your usual schedule is set, just open the app and it books itself. Otherwise tap Book my 2 weeks.` }
-      : { title: `Sign-up for ${cyc(n.month)} closes ${shortDay(n.closes)}`, body: `You have ${n.booked} of ${n.target * 2} hours booked for ${cyc(n.month)}. Book the rest before it closes.` };
+      : { title: `Sign-up for ${cyc(n.month)} closes ${shortDay(n.closes)}`, body: `You have ${n.booked} hours booked for ${cyc(n.month)} (your goal is ${n.target} a week). Book the rest before it closes.` };
     const signupNudges = async (force) => {
       if (!force && !(digestDue && (await rpc("signup_nudge_claim", { p_day: today })))) return null;
       const list = (await rpc("signup_nudges", { p_today: today })) || [];
