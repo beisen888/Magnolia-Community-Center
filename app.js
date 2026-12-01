@@ -371,8 +371,8 @@ function renderNotice() {
 }
 function signedOut() {
   return `<section class="card hero"><div><span class="eyebrow">${esc(CFG.orgName)} · staff only</span>
-    <h2>Your shifts, your team, your 40 hours, all in one place.</h2>
-    <p class="muted">DSPs pick 4-hour shifts on their activity team and see their week fill up. HR sees coverage for every home at a glance.</p>
+    <h2>Your shifts, your team, your hours, all in one place.</h2>
+    <p class="muted">Set your usual schedule once and it books itself every 2 weeks. HR sees coverage for every home at a glance.</p>
     <button class="btn lg" data-act="signin">Sign in with email</button></div>
     <ol><li><b>Find your team.</b> A 2-minute quiz matches you to House & Daily Living, On-Campus, Outings or Learning.</li>
     <li><b>Select your shifts.</b></li>
