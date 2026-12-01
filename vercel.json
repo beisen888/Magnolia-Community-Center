@@ -35,6 +35,9 @@
     },
     "api/handoff.js": {
       "includeFiles": "config.js"
+    },
+    "api/signin-code.js": {
+      "includeFiles": "config.js"
     }
   },
   "crons": [

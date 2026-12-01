@@ -499,7 +499,8 @@ function previewBackend(cfg) {
     async removePush() { st.pushOn = false; done(); },
     async testPush() { return { preview: true }; },
     async hasAdmin() { return true; }, async claimAdmin() { return false; },
-    async signIn() {}, async verifyCode() {}, async signOut() {}, async accessToken() { return ""; },
+    async signIn() {}, async signInWithCode() {}, async signOut() {},
+    async hrSignInCode(id, email) { const e = st.employees.find((x) => x.id === id); if (!e) throw friendlyError("Employee not found."); if (!e.email && !e.userId && !email) { const x = friendlyError("Type their email first."); x.needEmail = true; throw x; } if (email) e.email = email; done(); return { code: String(Math.floor(Math.random() * 1e6)).padStart(6, "0"), email: e.email || email, name: e.name, preview: true }; }, async accessToken() { return ""; },
     resetDemo() { st = seed(); done(); },
   };
 }
@@ -752,9 +753,17 @@ async function supabaseBackend(cfg) {
       const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: `${location.origin}/?handoff=${p.code}` } });
       if (error) throw friendlyError(/rate|seconds/i.test(error.message) ? "Too many sign-in emails were sent in the last hour, so a new one wasn't sent. Don't use an older email link; wait a bit and try again." : error.message);
     },
-    async verifyCode(email, token) {
-      const { error } = await sb.auth.verifyOtp({ email, token, type: "email" });
-      if (error) throw friendlyError(/expired|invalid/i.test(error.message) ? "That code didn't work or has expired. Tap try again to get a new one." : error.message);
+    /* HR sign-in code: email + the 6-digit code HR gave them (see api/signin-code.js) */
+    async signInWithCode(email, code) {
+      const { error } = await sb.auth.signInWithPassword({ email, password: code });
+      if (error) throw friendlyError(/invalid|credentials/i.test(error.message) ? "That email and code don't match. Check both, or ask HR for a new code." : /rate|many/i.test(error.message) ? "Too many tries. Wait a few minutes, then try again." : error.message);
+    },
+    async hrSignInCode(employeeId, email) {
+      const { data } = await sb.auth.getSession();
+      const r = await fetch("/api/signin-code", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session ? data.session.access_token : ""}` }, body: JSON.stringify({ employeeId, email: email || undefined }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { const e = friendlyError(j.error || "Couldn't make a code. Try again."); e.needEmail = !!j.needEmail; throw e; }
+      ping(); return j;
     },
     async signOut() { await sb.auth.signOut(); me = null; notify(); },
     async accessToken() { const { data } = await sb.auth.getSession(); return data.session ? data.session.access_token : ""; },

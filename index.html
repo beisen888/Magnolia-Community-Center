@@ -45,10 +45,13 @@
   <form id="signin-form" method="dialog">
     <h2>Sign in</h2>
     <div id="signin-step1">
-      <p>Enter your email and we'll send you a sign-in link. No password.</p>
+      <p>Type your email and the 6-digit sign-in code HR gave you. No password.</p>
       <label for="email">Email</label>
-      <input id="email" type="email" autocomplete="email" placeholder="you@example.com">
+      <input id="email" type="email" autocomplete="email" autocapitalize="off" placeholder="you@example.com">
+      <label for="code" style="margin-top:12px">Sign-in code</label>
+      <input id="code" class="codein" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="6" placeholder="123456">
       <p class="signerr" id="signin-err" role="alert" hidden></p>
+      <p class="muted tiny" style="margin-top:10px">No code? Ask HR, or <button type="button" class="linkbtn" id="signin-link">email me a sign-in link</button>.</p>
     </div>
     <div id="signin-step2" hidden>
       <p>We emailed a sign-in link to <b id="signin-to"></b>.</p>
@@ -58,7 +61,7 @@
     </div>
     <div class="row">
       <button type="button" class="btn quiet lg" id="signin-cancel">Cancel</button>
-      <button type="submit" class="btn lg" id="signin-send">Send link</button>
+      <button type="submit" class="btn lg" id="signin-send">Sign in</button>
     </div>
   </form>
 </dialog>

@@ -245,18 +245,27 @@ function signinStep(n) {
   $("signin-send").hidden = n !== 1; $("signin-cancel").textContent = n === 1 ? "Cancel" : "Close";
   if (n === 1) setTimeout(() => $("email").focus(), 30);
 }
-function openSignIn() { const d = $("signin"); d.showModal ? d.showModal() : d.setAttribute("open", ""); signinStep(1); }
+function openSignIn() { const d = $("signin"); d.showModal ? d.showModal() : d.setAttribute("open", ""); signErr(""); signinStep(1); }
 $("signin-cancel").onclick = () => $("signin").close();
 $("signin-back").onclick = () => signinStep(1);
+const signErr = (msg) => { const m = $("signin-err"); m.textContent = msg; m.hidden = !msg; };
 $("signin-form").addEventListener("submit", async (e) => {
-  e.preventDefault(); const email = $("email").value.trim(); if (!email) return toast("Type your email first.");
-  $("signin-send").disabled = true; $("signin-err").hidden = true;
+  e.preventDefault(); const email = $("email").value.trim(), code = $("code").value.replace(/\D/g, "");
+  if (!email) return signErr("Type your email.");
+  if (code.length !== 6) return signErr("Type the 6-digit code from HR. No code? Use the email link below.");
+  $("signin-send").disabled = true; signErr("");
+  try { await B.signInWithCode(email, code); $("signin").close(); $("code").value = ""; toast("You're signed in."); }
+  catch (err) { signErr((err && err.friendly) || "That didn't work. Try again."); }
+  $("signin-send").disabled = false;
+});
+$("signin-link").onclick = async () => {
+  const email = $("email").value.trim(); if (!email) return signErr("Type your email first, then tap the link option.");
+  signErr("");
   try {
     await B.signIn(email); $("signin-to").textContent = email; signinStep(2);
     B.waitForHandoff && B.waitForHandoff(() => { $("signin").open && $("signin").close(); toast("You're signed in."); });
-  } catch (err) { const m = $("signin-err"); m.textContent = (err && err.friendly) || "Couldn't send the link. Try again."; m.hidden = false; }
-  $("signin-send").disabled = false;
-});
+  } catch (err) { signErr((err && err.friendly) || "Couldn't send the link. Try again."); }
+};
 const applyTheme = (t) => (t ? (document.documentElement.dataset.theme = t) : delete document.documentElement.dataset.theme);
 try { applyTheme(localStorage.getItem("magnolia-theme")); } catch (_) {}
 /* Bigger text: one tap, remembered on this device */
@@ -1157,6 +1166,11 @@ function hrPeople() {
       <span class="muted tiny" style="margin-left:auto">${list.length} ${list.length === 1 ? "person" : "people"}</span></div>
     ${f === "nologin" && list.some((e) => e.email) ? `<p class="notice info" style="margin:0 0 12px"><span>Opens your email with everyone below in BCC and a short note on how to sign in.</span> <button class="btn sm" data-act="invite">Email sign-in invite to ${list.filter((e) => e.email).length}</button></p>` : ""}`;
   if (S.editEmp) h += empForm(S.editEmp);
+  if (S.codeAsk) h += `<form class="card codecard" data-form="codeemail"><input type="hidden" name="id" value="${esc(S.codeAsk.id)}"><b>Sign-in code for ${esc(S.codeAsk.name || "this employee")}</b><span class="muted">They don't have a login yet. What email will they sign in with?</span>
+    <div class="rowact" style="justify-content:flex-start;margin:8px 0 0"><input name="email" type="email" required placeholder="their email" autocapitalize="off" style="flex:1;min-width:200px"><button class="btn quiet" type="button" data-act="codeclose">Cancel</button><button class="btn">Make code</button></div></form>`;
+  if (S.codeShow) h += `<section class="card codecard shown"><span class="eyebrow">Sign-in code · ${esc(S.codeShow.name || "")}</span><div class="bigcode">${esc(S.codeShow.code)}</div>
+    <p style="margin:0">Email: <b>${esc(S.codeShow.email)}</b></p><p class="muted" style="margin:6px 0 0">Give them this code. They open <b>My Magnolia</b>, tap <b>Sign in</b>, and type their email and the code. They stay signed in after that. Making a new code replaces this one.${S.codeShow.preview ? " (Preview: not a real login.)" : ""}</p>
+    <div class="rowact" style="justify-content:flex-start;margin:10px 0 0"><button class="btn quiet sm" data-act="codecopy">Copy</button><button class="btn sm" data-act="codeclose">Done</button></div></section>`;
   h += `<div class="tw"><table class="data"><thead><tr><th>Name</th><th>Level</th><th>Teams</th><th>Hours this week</th><th>Login</th><th></th></tr></thead><tbody>`;
   for (const e of list) {
     const hrs = weekHours(e.id, ws), tgt = e.weeklyTarget || 0, admin = S.admins && e.userId && S.admins.includes(e.userId);
@@ -1164,7 +1178,7 @@ function hrPeople() {
       <td>${esc(e.level)}</td><td>${e.teams.map((id) => { const t = teamById(id); return t ? `<span class="chip ${teamClass(t)}" style="margin:1px"><span class="dot tbg"></span>${esc(t.shortName)}</span>` : ""; }).join("") || '<span class="muted">none</span>'}</td>
       <td style="white-space:nowrap"><span class="minibar${hrs < tgt ? " low" : ""}"><span style="width:${Math.min(100, tgt ? (hrs / tgt) * 100 : 100)}%"></span></span><span class="mono">${hrsTxt(hrs)}/${tgt}</span></td>
       <td>${e.userId ? "Yes" : '<span class="muted">No</span>'}</td>
-      <td style="text-align:right;white-space:nowrap">${f === "promo" ? `<button class="btn sm" data-act="promote" data-id="${esc(e.id)}" data-name="${esc(e.name)}">Promote</button> ` : ""}<button class="btn quiet sm" data-act="editemp" data-id="${esc(e.id)}">Edit</button>${e.userId && S.me && e.userId !== S.me.userId ? ` <button class="linkbtn" data-act="admin" data-user="${esc(e.userId)}" data-on="${admin ? 0 : 1}" data-name="${esc(e.name)}">${admin ? "Remove HR" : "Make HR"}</button>` : ""}</td></tr>`;
+      <td style="text-align:right;white-space:nowrap">${f === "promo" ? `<button class="btn sm" data-act="promote" data-id="${esc(e.id)}" data-name="${esc(e.name)}">Promote</button> ` : ""}<button class="btn quiet sm" data-act="editemp" data-id="${esc(e.id)}">Edit</button> <button class="btn ghost sm" data-act="signcode" data-id="${esc(e.id)}">Sign-in code</button>${e.userId && S.me && e.userId !== S.me.userId ? ` <button class="linkbtn" data-act="admin" data-user="${esc(e.userId)}" data-on="${admin ? 0 : 1}" data-name="${esc(e.name)}">${admin ? "Remove HR" : "Make HR"}</button>` : ""}</td></tr>`;
   }
   if (!list.length) h += `<tr><td colspan="6" class="muted" style="text-align:center;padding:20px">Nobody matches.</td></tr>`;
   return h + `</tbody></table></div>`;
@@ -1254,6 +1268,13 @@ function hrSettings() {
 }
 
 /* ---------- actions ---------- */
+async function makeCode(id, email) {
+  try { const r = await B.hrSignInCode(id, email); S.codeAsk = null; S.codeShow = r; window.scrollTo({ top: 0, behavior: "smooth" }); await refresh(); }
+  catch (e) {
+    if (e && e.needEmail) { const x = empById(id); S.codeAsk = { id, name: x && x.name }; render(); }
+    toast((e && e.friendly) || "Couldn't make a code. Try again.");
+  }
+}
 function goDay(ds) { const d = parse(ds); S.y = d.getFullYear(); S.m = d.getMonth(); S.sel = ds; S.tab = "schedule"; syncHash(); refresh(); }
 function syncHash() { const h = "#" + S.tab; if (location.hash !== h) history.replaceState(null, "", location.pathname + location.search + h); }
 const unitFrom = (d) => {
@@ -1296,6 +1317,14 @@ const actions = {
   week: (d) => { S.weekRef = +d.d ? addDays(S.weekRef, +d.d) : TODAY; refresh(); },
   covsel: (d) => { S.covSel = S.covSel === d.k ? "" : d.k; render(); },
   peoplef: (d) => { S.peopleF = S.peopleF === d.f ? "" : d.f; S.tab = "hr"; S.hrSub = "people"; S.editEmp = null; syncHash(); render(); },
+  signcode: (d) => {
+    const e = empById(d.id); if (!e) return;
+    if (!e.userId && !e.email) { S.codeAsk = { id: e.id, name: e.name }; S.codeShow = null; render(); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+    if (e.userId && !confirm(`Make a new sign-in code for ${e.name || "this employee"}? Their old code stops working.`)) return;
+    makeCode(e.id, "");
+  },
+  codeclose: () => { S.codeAsk = null; S.codeShow = null; render(); },
+  codecopy: async () => { const c = S.codeShow; if (!c) return; try { await navigator.clipboard.writeText(`My Magnolia sign-in\nEmail: ${c.email}\nCode: ${c.code}\nOpen ${location.origin}, tap Sign in, and type your email and this code.`); toast("Copied."); } catch (_) { toast("Couldn't copy. Write the code down instead."); } },
   invite: () => {
     const xs = peopleList().filter((e) => e.email && !e.userId);
     if (!xs.length) return toast("Everyone in this list already has a login.");
@@ -1517,6 +1546,7 @@ document.addEventListener("submit", (ev) => {
   const f = ev.target.closest("form[data-form]"); if (!f) return; ev.preventDefault();
   const fd = new FormData(f), kind = f.dataset.form;
   if (kind === "myname") act(() => B.updateMe({ name: String(fd.get("name")).trim().slice(0, 60) }), "Welcome aboard!");
+  if (kind === "codeemail") { makeCode(String(fd.get("id")), String(fd.get("email") || "").trim()); return; }
   if (kind === "emp") {
     const emp = { id: fd.get("id") || null, name: String(fd.get("name")).trim(), level: fd.get("level"), weeklyTarget: +fd.get("target") || 0, hireDate: fd.get("hire"),
       teams: fd.getAll("team").map(Number), hasLicense: !!fd.get("license"), hasCna: !!fd.get("cna"), active: !!fd.get("active") };

@@ -898,3 +898,8 @@ html.bigtext body{zoom:1.15}
 @media (prefers-reduced-motion:reduce){.dotpulse{animation:none}}
 
 .signerr{margin:10px 0 0;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,#C0392B 10%,var(--surface));border-left:4px solid #C0392B;font-size:14.5px}
+
+.codecard{display:flex;flex-direction:column;gap:4px;margin-bottom:14px;border-left:6px solid var(--gold)}
+.codecard.shown{border-left-color:var(--accent)}
+.bigcode{font-family:var(--f-mono,monospace);font-size:40px;font-weight:700;letter-spacing:.25em;color:var(--accent);margin:4px 0}
+.codein{font-size:26px;letter-spacing:.3em;text-align:center;font-family:var(--f-mono,monospace)}
