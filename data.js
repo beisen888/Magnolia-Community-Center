@@ -339,7 +339,9 @@ function previewBackend(cfg) {
   return {
     mode: "preview",
     async init(onChange) { notify = onChange; },
-    me() { const e = meEmp(); return { userId: "preview-me", email: e ? e.email : "", isAdmin: true, reminders: st.reminders !== false }; },
+    /* demo recordings: ?demo=signedout starts at the sign-in screen; localStorage magnolia-demo-dsp hides HR */
+    demoOut() { try { return sessionStorage.getItem("magnolia-demo-out") === "1"; } catch (_) { return false; } },
+    me() { if (this.demoOut()) return null; const e = meEmp(); let dsp = false; try { dsp = localStorage.getItem("magnolia-demo-dsp") === "1"; } catch (_) {} return { userId: "preview-me", email: e ? e.email : "", isAdmin: !dsp, reminders: st.reminders !== false }; },
     async load(from, to) {
       st.settings.lockedWeeks ||= [];
       seedClock();
@@ -499,8 +501,9 @@ function previewBackend(cfg) {
     async removePush() { st.pushOn = false; done(); },
     async testPush() { return { preview: true }; },
     async hasAdmin() { return true; }, async claimAdmin() { return false; },
-    async signIn() {}, async signInWithCode() {}, async signOut() {},
-    async hrSignInCode(id, email) { const e = st.employees.find((x) => x.id === id); if (!e) throw friendlyError("Employee not found."); if (!e.email && !e.userId && !email) { const x = friendlyError("Type their email first."); x.needEmail = true; throw x; } if (email) e.email = email; done(); return { code: String(Math.floor(Math.random() * 1e6)).padStart(6, "0"), email: e.email || email, name: e.name, preview: true }; }, async accessToken() { return ""; },
+    async signIn() {}, async signOut() {},
+    async signInWithCode() { try { sessionStorage.removeItem("magnolia-demo-out"); } catch (_) {} notify(); },
+    async hrSignInCode(id, email) { const e = st.employees.find((x) => x.id === id); if (!e) throw friendlyError("Employee not found."); if (!e.email && !e.userId && !email) { const x = friendlyError("Type their email first."); x.needEmail = true; throw x; } if (email) e.email = email; done(); return { code: String(Math.floor(Math.random() * 1e6)).padStart(6, "0"), email: e.email || email, name: e.name }; }, async accessToken() { return ""; },
     resetDemo() { st = seed(); done(); },
   };
 }

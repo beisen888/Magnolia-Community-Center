@@ -347,7 +347,7 @@ function render() {
   renderWho(); renderTabs(); renderNotice();
   const v = $("view");
   if (B && B.handedOff) { v.innerHTML = `<section class="card hero handed"><div><span class="eyebrow">${esc(CFG.orgName)}</span><h2>You're signed in ✓</h2><p>Go back to the <b>My Magnolia</b> app on your home screen. It's ready for you.</p><p class="muted tiny">You can close this tab.</p></div></section>`; $("footer").textContent = ""; return; }
-  if (B && B.mode === "live" && !S.me) { v.innerHTML = signedOut(); $("footer").textContent = ""; return; }
+  if (B && (B.mode === "live" || (B.demoOut && B.demoOut())) && !S.me) { v.innerHTML = signedOut(); $("footer").textContent = ""; return; }
   if (!S.loaded) { v.innerHTML = `<div class="empty">Loading the schedule…</div>`; return; }
   const views = { home: viewHome, clock: viewClock, schedule: viewSchedule, teams: viewTeams, quiz: viewQuiz, hr: viewHR, profile: viewProfile };
   if (S.tab === "hr" && !isAdmin()) S.tab = "home";
@@ -362,12 +362,12 @@ function render() {
 function renderWho() {
   const pill = !B ? `<span class="pill"><i></i>Connecting…</span>` : B.mode === "preview" ? `<span class="pill"><i></i>Preview · demo</span>` : `<span class="pill live"><i></i>Live</span>`;
   let me = "";
-  if (B && B.mode === "live" && !S.me) me = `<button class="btn" data-act="signin">Sign in</button>`;
+  if (B && (B.mode === "live" || (B.demoOut && B.demoOut())) && !S.me) me = `<button class="btn" data-act="signin">Sign in</button>`;
   else if (S.me) { const e = myEmp(); me = `<button class="chip mechip" data-act="tab" data-tab="profile" aria-label="My profile"${S.tab === "profile" ? ' aria-current="page"' : ""}><span class="av"><i style="background:var(--accent);color:var(--accent-ink)">${esc(initials(e && e.name))}</i></span>${esc((e && e.name && e.name.split(" ")[0]) || "Me")}</button>`; }
   $("who").innerHTML = pill + me;
 }
 function renderTabs() {
-  const signedIn = !B || B.mode === "preview" || S.me;
+  const signedIn = !B || (B.mode === "preview" && !(B.demoOut && B.demoOut())) || S.me;
   $("tabs").parentElement.hidden = !signedIn;
   const emp = myEmp();
   $("tabs").innerHTML = TABS.filter((t) => !t.hidden && (!t.admin || isAdmin())).map((t) => {
