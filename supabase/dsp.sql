@@ -1387,3 +1387,37 @@ do $$ begin
     grant execute on function public.signup_nudges(date) to service_role;
   end if;
 end $$;
+
+-- =====================================================================================
+-- v3.1: demo accounts (employees.demo) can always sign up, for presentations. Safe to re-run.
+-- =====================================================================================
+create or replace function public.hr_set_demo(p_id uuid, p_on boolean) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'HR only' using errcode = '42501'; end if;
+  update public.employees set demo = coalesce(p_on, false) where id = p_id;
+end $$;
+grant execute on function public.hr_set_demo(uuid, boolean) to authenticated;
+
+drop policy if exists "take own shift" on public.dsp_signups;
+create policy "take own shift" on public.dsp_signups for insert to authenticated with check (
+  public.is_admin() or exists (
+    select 1 from public.employees e join public.teams t on t.id = team_id
+    where e.id = public.my_employee_id() and e.id = employee_id and e.active
+      and shift_date >= public.org_today()
+      and (e.demo or public.pick_open(public.sign_rank(e.level, e.hire_date, e.priority_month, shift_date), shift_date))
+      and not public.week_locked(shift_date)
+      and team_id = any (e.teams)
+      and (not t.needs_license or e.has_license)
+  ));
+
+drop policy if exists "join waitlist" on public.dsp_waitlist;
+create policy "join waitlist" on public.dsp_waitlist for insert to authenticated with check (
+  public.is_admin() or exists (
+    select 1 from public.employees e join public.teams t on t.id = team_id
+    where e.id = public.my_employee_id() and e.id = employee_id and e.active
+      and shift_date >= public.org_today()
+      and (e.demo or public.pick_opened(public.sign_rank(e.level, e.hire_date, e.priority_month, shift_date), shift_date))
+      and team_id = any (e.teams)
+      and (not t.needs_license or e.has_license)
+  ));

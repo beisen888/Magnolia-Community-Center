@@ -35,7 +35,7 @@ function signupWindow(date) {   // any date in a cycle → that cycle's sign-up 
   const s = new Date(cycleOf(date) + "T12:00"), plus = (n) => { const x = new Date(s); x.setDate(s.getDate() + n); return isoDate(x); };
   return { cycle: plus(0), end: plus(13), prio: plus(-14), lead: plus(-13), ii: plus(-12), i: plus(-11), close: plus(-4) };
 }
-const rankOpens = (w, level) => (level === "Priority" ? w.prio : level === "Lead DSP" ? w.lead : level === "DSP II" ? w.ii : w.i);
+const rankOpens = (w, level) => (level === "Demo" ? "2000-01-01" : level === "Priority" ? w.prio : level === "Lead DSP" ? w.lead : level === "DSP II" ? w.ii : w.i);
 /* new hires (hired within 30 days of a cycle starting) and merit award winners for that cycle pick first */
 function hasPriority(emp, date) {
   if (!emp) return false;
@@ -45,9 +45,9 @@ function hasPriority(emp, date) {
   return new Date(emp.hireDate + "T12:00") >= new Date(new Date(c + "T12:00").getTime() - 30 * 864e5);
 }
 /* can someone at this level pick shifts on this date, today? */
-function pickOpen(level, date, today) { const w = signupWindow(date); return today >= rankOpens(w, level) && today <= w.close; }
+function pickOpen(level, date, today) { if (level === "Demo") return true; const w = signupWindow(date); return today >= rankOpens(w, level) && today <= w.close; }
 /* has this level's window for that cycle opened (waitlists stay open after sign-up closes) */
-function pickOpened(level, date, today) { return today >= rankOpens(signupWindow(date), level); }
+function pickOpened(level, date, today) { return level === "Demo" || today >= rankOpens(signupWindow(date), level); }
 
 /* ---------------- staffing rules (shared by both backends and the UI) ---------------- */
 const DAY0 = Date.UTC(2000, 0, 3);
@@ -320,7 +320,7 @@ function previewBackend(cfg) {
   const takenIn = (sl) => st.signups.filter((s) => sameSlot(s, sl)).length + tempsIn(sl);
   const checkTake = (sl, asHr) => {
     const t = teamOf(sl.teamId), n = needOf(sl), e = st.employees.find((x) => x.id === sl.employeeId);
-    if (!asHr && e && !pickOpen(hasPriority(e, sl.date) ? "Priority" : e.level, sl.date, isoDate(new Date()))) throw friendlyError("Sign-up for those 2 weeks isn't open for you right now.");
+    if (!asHr && e && !pickOpen(e.demo ? "Demo" : hasPriority(e, sl.date) ? "Priority" : e.level, sl.date, isoDate(new Date()))) throw friendlyError("Sign-up for those 2 weeks isn't open for you right now.");
     if (t.needsLicense && e && !e.hasLicense) throw friendlyError("Off-campus outings need a driver's license.");
     if (n === 0) throw friendlyError("That team doesn't work this block.");
     if (n < 0) throw friendlyError(t.staffing === "home" ? "Pick which house you're working." : t.staffing === "cluster" ? "Pick which outing cluster you're working." : "That slot doesn't exist.");
@@ -447,6 +447,7 @@ function previewBackend(cfg) {
     async updateMe(patch) { Object.assign(meEmp(), patch); done(); },
     async setReminders(on) { st.reminders = on; done(); },
     async hrSetPriority(id, month) { const e = st.employees.find((x) => x.id === id); if (e) e.priorityMonth = month || null; done(); },
+    async hrSetDemo(id, on) { const e = st.employees.find((x) => x.id === id); if (e) e.demo = !!on; done(); },
     async hrSaveEmployee(emp) {
       if (emp.id) Object.assign(st.employees.find((e) => e.id === emp.id), emp);
       else st.employees.push({ ...emp, id: "emp-" + st.nextId++, userId: null, email: "", demo: false, quizTeam: null });
@@ -652,6 +653,7 @@ async function supabaseBackend(cfg) {
       catch (e) { throw friendlyError("Merit priority needs the latest database update (run supabase/dsp.sql in Supabase)."); }
       ping();
     },
+    async hrSetDemo(id, on) { await rpc("hr_set_demo", { p_id: id, p_on: !!on }); ping(); },
     async hrSaveEmployee(emp) {
       await rpc("hr_save_employee", { p_id: emp.id || null, p_name: emp.name, p_level: emp.level, p_target: emp.weeklyTarget, p_teams: emp.teams,
         p_license: emp.hasLicense, p_cna: emp.hasCna, p_active: emp.active !== false, p_hire: emp.hireDate || null });

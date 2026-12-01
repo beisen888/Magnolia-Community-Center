@@ -69,11 +69,12 @@ function cycleLabel(c) {
 }
 const inCycle = (date, c) => date >= c && date <= addDays(c, 13);
 /* the sign-up group someone picks with for a date: "Priority" in their first month or with a merit award */
-const rankOf = (emp, date) => (hasPriority(emp, date) ? "Priority" : levelOf(emp));
+const rankOf = (emp, date) => (emp && emp.demo ? "Demo" : hasPriority(emp, date) ? "Priority" : levelOf(emp));
 const rankWord = (r) => (r === "Priority" ? "you (priority)" : r + "s");
 /* why someone can't pick on a date, in a few words (or "" when they can) */
 function windowNote(emp, date) {
   const w = signupWindow(date), lv = rankOf(emp, date), opens = rankOpens(w, lv);
+  if (lv === "Demo") return "";
   if (TODAY < opens) return `${cycleLabel(w.cycle)} sign-up opens for ${rankWord(lv)} on ${shortDay(opens)}`;
   if (TODAY > w.close) return `${cycleLabel(w.cycle)} sign-up closed ${shortDay(w.close)}`;
   return "";
@@ -614,7 +615,7 @@ function windowTimeline(c, me) {
 }
 function cycleCard(emp) {
   const c = activeCycle(), w = signupWindow(c), lv = rankOf(emp, c), opens = rankOpens(w, lv), lab = cycleLabel(c);
-  const why = lv !== "Priority" ? "" : emp.priorityMonth === c ? " You won a merit award, so you pick first." : " You're new, so you pick first.";
+  const why = lv === "Demo" ? " Demo account: sign-up is always open." : lv !== "Priority" ? "" : emp.priorityMonth === c ? " You won a merit award, so you pick first." : " You're new, so you pick first.";
   const msg = TODAY < opens ? `<b>Sign-up for ${lab} opens for you on ${long(opens)}.</b>${why || " New DSPs and merit award winners pick first, then Lead DSPs, DSP IIs and DSP Is, one day apart."}`
     : TODAY <= w.close ? `<b>Sign-up for ${lab} is open for you until ${long(w.close)}.</b>${why}`
     : `<b>Sign-up for ${lab} has closed.</b>`;
@@ -1167,6 +1168,7 @@ function empForm(e) {
     <label>Hire date<input name="hire" type="date" value="${esc(e.hireDate || TODAY)}"></label>
     <div class="wide"><span class="eyebrow">Teams</span><div class="checks">${activeTeams().map((t) => `<label><input type="checkbox" name="team" value="${t.id}" ${(e.teams || []).includes(t.id) ? "checked" : ""}> ${esc(t.shortName)}</label>`).join("")}</div></div>
     <div class="wide checks"><label><input type="checkbox" name="license" ${e.hasLicense ? "checked" : ""}> Driver's license</label><label><input type="checkbox" name="cna" ${e.hasCna ? "checked" : ""}> CNA</label><label><input type="checkbox" name="active" ${e.active !== false ? "checked" : ""}> Active</label></div>
+    ${e.id ? `<div class="wide checks"><label><input type="checkbox" name="demo" ${e.demo ? "checked" : ""}> Demo account: sign-up always open (for presentations)</label></div>` : ""}
     ${e.id ? `<div class="wide checks"><label><input type="checkbox" name="merit" ${e.priorityMonth === activeCycle() ? "checked" : ""}> Merit award: priority sign-up for ${cycleLabel(activeCycle())}</label></div>` : ""}
     <div class="wide rowact" style="margin:0"><button type="button" class="btn quiet" data-act="cancelemp">Cancel</button><button class="btn">${e.id ? "Save" : "Add employee"}</button></div></form>`;
 }
@@ -1511,7 +1513,7 @@ document.addEventListener("submit", (ev) => {
       teams: fd.getAll("team").map(Number), hasLicense: !!fd.get("license"), hasCna: !!fd.get("cna"), active: !!fd.get("active") };
     const old = emp.id && empById(emp.id), m = activeCycle(), merit = !!fd.get("merit");
     const meritChanged = old && merit !== (old.priorityMonth === m);
-    act(async () => { await B.hrSaveEmployee({ ...emp, priorityMonth: old ? old.priorityMonth : null }); if (meritChanged) await B.hrSetPriority(emp.id, merit ? m : ""); S.editEmp = null; }, emp.id ? "Employee saved." : "Employee added.");
+    act(async () => { await B.hrSaveEmployee({ ...emp, priorityMonth: old ? old.priorityMonth : null }); if (meritChanged) await B.hrSetPriority(emp.id, merit ? m : ""); if (old && !!fd.get("demo") !== !!old.demo) await B.hrSetDemo(emp.id, !!fd.get("demo")); S.editEmp = null; }, emp.id ? "Employee saved." : "Employee added.");
   }
   if (kind === "fixtime") {
     const inAt = new Date(fd.get("in")).toISOString(), out = fd.get("out") ? new Date(fd.get("out")).toISOString() : null;
